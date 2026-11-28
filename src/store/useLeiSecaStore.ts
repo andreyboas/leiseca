@@ -154,6 +154,8 @@ interface LeiSecaState {
   avisosReprocessamento: GrifoNaoReancorado[];
 
   inicializar: () => Promise<void>;
+  recarregarDoBanco: () => Promise<void>;
+  resetarEstadoSessao: () => void;
   navegarPara: (pagina: PaginaAtiva) => void;
   definirAbaConfiguracoes: (aba: AbaConfiguracoes) => void;
   abrirArtigoNoLeitor: (codigoId: string, artigoId?: string) => Promise<void>;
@@ -386,6 +388,44 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
     }
   },
 
+  recarregarDoBanco: async () => {
+    const cfg = await garantirConfiguracaoInicial();
+    aplicarTemaNoDocumento(cfg.preferencias.tema);
+    aplicarTamanhoFonteNoDocumento(
+      cfg.preferencias.escalaFonteInterface ?? ESCALA_FONTE_INTERFACE_PADRAO,
+      cfg.preferencias.tamanhoFonte ?? TAMANHO_FONTE_LEITOR_PADRAO
+    );
+    const ehTelaCompacta =
+      typeof window !== 'undefined' && window.innerWidth < 1024;
+    set({
+      inicializado: true,
+      configuracao: cfg,
+      codigoAtivoId: cfg.ultimoCodigoId || null,
+      artigoAtivoId: cfg.ultimoArtigoId || null,
+      sidebarLeitorAberta: ehTelaCompacta
+        ? false
+        : (cfg.preferencias.sidebarLeitorAberta ?? false),
+      painelNotasAberto: ehTelaCompacta
+        ? false
+        : (cfg.preferencias.painelNotasAberto ?? false),
+    });
+  },
+
+  resetarEstadoSessao: () => {
+    aplicarTemaNoDocumento(CONFIGURACAO_PADRAO.preferencias.tema);
+    set({
+      pagina: 'inicio',
+      codigoAtivoId: null,
+      artigoAtivoId: null,
+      buscaGlobalAberta: false,
+      modoMemorizacao: false,
+      configuracao: CONFIGURACAO_PADRAO,
+      undoStack: [],
+      redoStack: [],
+      avisosReprocessamento: [],
+    });
+  },
+
   navegarPara: (pagina) => set({ pagina }),
   definirAbaConfiguracoes: (abaConfiguracoes) => set({ abaConfiguracoes }),
 
@@ -596,6 +636,10 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
 
     aplicarTamanhoFonteNoDocumento(escalaPadronizada, leitorPadronizado);
 
+    const mudou =
+      escalaPadronizada !== atual.preferencias.escalaFonteInterface ||
+      leitorPadronizado !== atual.preferencias.tamanhoFonte;
+
     const novaCfg: ConfiguracaoUsuario = {
       ...atual,
       preferencias: {
@@ -603,11 +647,13 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
         escalaFonteInterface: escalaPadronizada,
         tamanhoFonte: leitorPadronizado,
       },
-      atualizadoEm: Date.now(),
+      atualizadoEm: mudou ? Date.now() : atual.atualizadoEm,
     };
 
     set({ configuracao: novaCfg });
-    await db.configuracoes.put(novaCfg);
+    if (mudou) {
+      await db.configuracoes.put(novaCfg);
+    }
   },
 
   atualizarCorConfig: async (corId, parcial) => {

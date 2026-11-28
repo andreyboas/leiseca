@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Perfil privado do usuário autenticado e verificado no Lei Seca.",
+      "description": "Perfil privado e metadados de sincronização do usuário autenticado e verificado no Lei Seca.",
       "type": "object",
       "properties": {
         "uid": {
@@ -49,6 +49,20 @@
           "type": "number",
           "description": "Tamanho padrão da fonte no leitor de artigos em pixels (16 a 26)."
         },
+        "syncStudyRev": {
+          "type": "number",
+          "description": "Revisão monotônica das alterações de estudo (pastas, grifos, anotações, mapas, etc.)."
+        },
+        "syncContentRev": {
+          "type": "number",
+          "description": "Revisão monotônica das alterações de códigos e artigos."
+        },
+        "syncDeviceId": {
+          "type": "string",
+          "description": "Identificador do último dispositivo que sincronizou dados.",
+          "minLength": 1,
+          "maxLength": 128
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -69,14 +83,278 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserAppConfig": {
+      "title": "UserAppConfig",
+      "description": "Preferências, marcadores personalizados, meta diária e histórico do usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cores": { "type": "array", "description": "Lista de até 20 cores/marcadores configurados." },
+        "preferencias": { "type": "object", "description": "Preferências de leitura e interface." },
+        "metaDiariaArtigos": { "type": "number" },
+        "ultimoCodigoId": { "type": "string", "maxLength": 128 },
+        "ultimoArtigoId": { "type": "string", "maxLength": 128 },
+        "tutorialConcluido": { "type": "boolean" },
+        "historicoDiario": { "type": "array", "description": "Histórico dos últimos 90 dias." },
+        "atualizadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "cores",
+        "preferencias",
+        "metaDiariaArtigos",
+        "tutorialConcluido",
+        "historicoDiario",
+        "atualizadoEm",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PastaUsuario": {
+      "title": "PastaUsuario",
+      "description": "Pasta da biblioteca pessoal do usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "tipoSistema": { "type": "string", "maxLength": 40 },
+        "fixa": { "type": "boolean" },
+        "ordem": { "type": "number" },
+        "criadoEm": { "type": "number" },
+        "atualizadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "nome", "ordem", "criadoEm", "atualizadoEm", "createdAt", "updatedAt"]
+    },
+    "CodigoUsuario": {
+      "title": "CodigoUsuario",
+      "description": "Código, lei, súmula ou documento importado na conta do usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "sigla": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pastaId": { "type": "string", "maxLength": 128 },
+        "tipoDocumento": { "type": "string", "maxLength": 40 },
+        "descricao": { "type": "string", "maxLength": 2000 },
+        "fonteArquivo": { "type": "string", "maxLength": 300 },
+        "origem": { "type": "string", "enum": ["arquivo_local", "senado_federal"] },
+        "senadoUrn": { "type": "string", "maxLength": 300 },
+        "senadoUrl": { "type": "string", "maxLength": 500 },
+        "senadoDataAtualizacao": { "type": "string", "maxLength": 80 },
+        "senadoHashConteudo": { "type": "string", "maxLength": 200 },
+        "ultimaSincronizacaoEm": { "type": "number" },
+        "historicoAlteracoesSenado": { "type": "array" },
+        "resumoUltimaAtualizacao": { "type": "object" },
+        "hifenizacaoVersao": { "type": "number" },
+        "totalArtigos": { "type": "number" },
+        "ordem": { "type": "number" },
+        "criadoEm": { "type": "number" },
+        "atualizadoEm": { "type": "number" },
+        "syncVersion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "nome", "sigla", "totalArtigos", "ordem", "criadoEm", "atualizadoEm", "syncVersion", "createdAt", "updatedAt"]
+    },
+    "ArtigoUsuario": {
+      "title": "ArtigoUsuario",
+      "description": "Dispositivo legal ou unidade estruturada pertencente a um código do usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codigoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numero": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "numeroSort": { "type": "number" },
+        "ordem": { "type": "number" },
+        "tipoUnidade": { "type": "string", "maxLength": 40 },
+        "subtipoMeta": { "type": "object" },
+        "hierarquia": { "type": "object" },
+        "epigrafe": { "type": "string", "maxLength": 600 },
+        "blocos": { "type": "array" },
+        "textoIntegral": { "type": "string", "maxLength": 250000 },
+        "reunioesHifen": { "type": "array" },
+        "favorito": { "type": "boolean" },
+        "atualizadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "codigoId", "numero", "numeroSort", "ordem", "hierarquia", "blocos", "textoIntegral", "favorito", "atualizadoEm", "createdAt", "updatedAt"]
+    },
+    "GrifoUsuario": {
+      "title": "GrifoUsuario",
+      "description": "Grifo colorido salvo pelo usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codigoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artigoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blocoId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "corId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "inicio": { "type": "number" },
+        "fim": { "type": "number" },
+        "trecho": { "type": "string", "maxLength": 20000 },
+        "contextoAntes": { "type": "string", "maxLength": 500 },
+        "contextoDepois": { "type": "string", "maxLength": 500 },
+        "criadoEm": { "type": "number" },
+        "atualizadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "codigoId", "artigoId", "blocoId", "corId", "inicio", "fim", "trecho", "contextoAntes", "contextoDepois", "criadoEm", "atualizadoEm", "createdAt", "updatedAt"]
+    },
+    "AnotacaoUsuario": {
+      "title": "AnotacaoUsuario",
+      "description": "Anotação jurídica vinculada a artigo ou trecho.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codigoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artigoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blocoId": { "type": "string", "maxLength": 128 },
+        "grifoId": { "type": "string", "maxLength": 128 },
+        "inicio": { "type": "number" },
+        "fim": { "type": "number" },
+        "trechoSelecionado": { "type": "string", "maxLength": 20000 },
+        "conteudoHtml": { "type": "string", "maxLength": 100000 },
+        "conteudoTexto": { "type": "string", "maxLength": 80000 },
+        "jurisprudencia": { "type": "string", "maxLength": 20000 },
+        "tags": { "type": "array" },
+        "corId": { "type": "string", "maxLength": 80 },
+        "criadoEm": { "type": "number" },
+        "atualizadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "codigoId", "artigoId", "conteudoHtml", "conteudoTexto", "tags", "criadoEm", "atualizadoEm", "createdAt", "updatedAt"]
+    },
+    "TagUsuario": {
+      "title": "TagUsuario",
+      "description": "Tag de estudo do usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "criadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "nome", "criadoEm", "createdAt", "updatedAt"]
+    },
+    "ColecaoUsuario": {
+      "title": "ColecaoUsuario",
+      "description": "Coleção personalizada de artigos do usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "descricao": { "type": "string", "maxLength": 2000 },
+        "artigoIds": { "type": "array" },
+        "criadoEm": { "type": "number" },
+        "atualizadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "nome", "artigoIds", "criadoEm", "atualizadoEm", "createdAt", "updatedAt"]
+    },
+    "ProgressoUsuario": {
+      "title": "ProgressoUsuario",
+      "description": "Progresso de leitura e revisão espaçada de um artigo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artigoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codigoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["nao_estudado", "estudado", "revisar", "dominado"] },
+        "repeticoes": { "type": "number" },
+        "proximaRevisaoEm": { "type": "number" },
+        "ultimaRevisaoEm": { "type": "number" },
+        "acessadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "artigoId", "codigoId", "status", "repeticoes", "acessadoEm", "createdAt", "updatedAt"]
+    },
+    "MapaMentalUsuario": {
+      "title": "MapaMentalUsuario",
+      "description": "Mapa mental interativo criado e editado pelo usuário.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "descricao": { "type": "string", "maxLength": 2000 },
+        "codigoId": { "type": "string", "maxLength": 128 },
+        "nos": { "type": "array" },
+        "conexoes": { "type": "array" },
+        "viewport": { "type": "object" },
+        "criadoEm": { "type": "number" },
+        "atualizadoEm": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "titulo", "nos", "conexoes", "criadoEm", "atualizadoEm", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": {
-        "$ref": "#/entities/UserProfile"
-      },
-      "description": "Armazena o perfil privado de cada usuário autenticado com e-mail verificado."
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Armazena o perfil privado e contadores de sincronização do usuário autenticado."
+    },
+    "/users/{userId}/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/UserAppConfig" },
+      "description": "Configurações, cores de grifo e histórico diário do usuário."
+    },
+    "/users/{userId}/pastas/{pastaId}": {
+      "schema": { "$ref": "#/entities/PastaUsuario" },
+      "description": "Pastas da biblioteca do usuário."
+    },
+    "/users/{userId}/codigos/{codigoId}": {
+      "schema": { "$ref": "#/entities/CodigoUsuario" },
+      "description": "Códigos e normas salvos na conta do usuário."
+    },
+    "/users/{userId}/artigos/{artigoId}": {
+      "schema": { "$ref": "#/entities/ArtigoUsuario" },
+      "description": "Artigos e unidades dos códigos do usuário."
+    },
+    "/users/{userId}/grifos/{grifoId}": {
+      "schema": { "$ref": "#/entities/GrifoUsuario" },
+      "description": "Grifos coloridos do usuário."
+    },
+    "/users/{userId}/anotacoes/{anotacaoId}": {
+      "schema": { "$ref": "#/entities/AnotacaoUsuario" },
+      "description": "Anotações e jurisprudência do usuário."
+    },
+    "/users/{userId}/tags/{tagId}": {
+      "schema": { "$ref": "#/entities/TagUsuario" },
+      "description": "Tags criadas pelo usuário."
+    },
+    "/users/{userId}/colecoes/{colecaoId}": {
+      "schema": { "$ref": "#/entities/ColecaoUsuario" },
+      "description": "Coleções temáticas de artigos do usuário."
+    },
+    "/users/{userId}/progressos/{progressoId}": {
+      "schema": { "$ref": "#/entities/ProgressoUsuario" },
+      "description": "Progresso de estudo e fila de revisão espaçada do usuário."
+    },
+    "/users/{userId}/mapasMentais/{mapaId}": {
+      "schema": { "$ref": "#/entities/MapaMentalUsuario" },
+      "description": "Mapas mentais salvos na conta do usuário."
     }
   }
 }

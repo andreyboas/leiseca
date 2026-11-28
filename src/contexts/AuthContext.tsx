@@ -17,6 +17,10 @@ import {
   sincronizarPerfilUsuario,
 } from '@/src/firebase';
 import {
+  desconectarSincronizacaoConta,
+  inicializarSincronizacaoConta,
+} from '@/src/services/cloudSync';
+import {
   aplicarTamanhoFonteNoDocumento,
   useLeiSecaStore,
 } from '@/src/store/useLeiSecaStore';
@@ -46,11 +50,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const sincronizarSeVerificado = useCallback(async (u: User | null) => {
     if (!u || !u.emailVerified) {
       setPerfil(null);
+      await desconectarSincronizacaoConta({ limparDadosLocais: false });
       return;
     }
     try {
       const p = await sincronizarPerfilUsuario(u);
       setPerfil(p);
+      await inicializarSincronizacaoConta(u, {
+        remoteRevs: {
+          studyRev: p?.syncStudyRev ?? 0,
+          contentRev: p?.syncContentRev ?? 0,
+        },
+        onHydrated: () => useLeiSecaStore.getState().recarregarDoBanco(),
+      });
       await useLeiSecaStore.getState().sincronizarPreferenciasUsuario(
         p
           ? {
@@ -60,7 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : undefined
       );
     } catch (err) {
-      console.warn('Falha ao sincronizar perfil no Firestore:', err);
+      console.warn('Falha ao sincronizar conta no Firestore:', err);
     }
   }, []);
 
@@ -73,6 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await sincronizarSeVerificado(usuario);
       } else {
         setPerfil(null);
+        await desconectarSincronizacaoConta({ limparDadosLocais: false });
       }
       setAuthReady(true);
     });
@@ -156,10 +169,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const sair = useCallback(async () => {
+    await desconectarSincronizacaoConta({ limparDadosLocais: true });
     await signOut(auth);
     setUser(null);
     setEmailVerificado(false);
     setPerfil(null);
+    useLeiSecaStore.getState().resetarEstadoSessao();
     aplicarTamanhoFonteNoDocumento();
   }, []);
 

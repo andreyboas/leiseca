@@ -8,7 +8,10 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -31,6 +34,18 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isValidSubOwner(data, userId, docId) {
+      return data.id is string
+        && data.id == docId
+        && isValidId(data.id)
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid == userId
+        && isValidId(data.ownerUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
           'uid',
@@ -50,6 +65,9 @@ service cloud.firestore {
           'photoURL',
           'escalaFonteInterface',
           'tamanhoFonteLeitor',
+          'syncStudyRev',
+          'syncContentRev',
+          'syncDeviceId',
           'createdAt',
           'updatedAt'
         ])
@@ -72,8 +90,472 @@ service cloud.firestore {
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() >= 8 && data.photoURL.size() <= 500 && data.photoURL.matches('^https://.*')))
         && (!('escalaFonteInterface' in data) || (data.escalaFonteInterface is number && data.escalaFonteInterface >= 100 && data.escalaFonteInterface <= 135))
         && (!('tamanhoFonteLeitor' in data) || (data.tamanhoFonteLeitor is number && data.tamanhoFonteLeitor >= 16 && data.tamanhoFonteLeitor <= 26))
+        && (!('syncStudyRev' in data) || (data.syncStudyRev is number && data.syncStudyRev >= 0))
+        && (!('syncContentRev' in data) || (data.syncContentRev is number && data.syncContentRev >= 0))
+        && (!('syncDeviceId' in data) || (data.syncDeviceId is string && data.syncDeviceId.size() >= 1 && data.syncDeviceId.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAppConfig(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'cores',
+          'preferencias',
+          'metaDiariaArtigos',
+          'tutorialConcluido',
+          'historicoDiario',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'cores',
+          'preferencias',
+          'metaDiariaArtigos',
+          'ultimoCodigoId',
+          'ultimoArtigoId',
+          'tutorialConcluido',
+          'historicoDiario',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.cores is list
+        && data.cores.size() >= 1
+        && data.cores.size() <= 20
+        && data.cores[0] is map
+        && data.preferencias is map
+        && data.metaDiariaArtigos is number
+        && data.metaDiariaArtigos >= 1
+        && data.metaDiariaArtigos <= 500
+        && (!('ultimoCodigoId' in data) || (data.ultimoCodigoId is string && data.ultimoCodigoId.size() <= 128))
+        && (!('ultimoArtigoId' in data) || (data.ultimoArtigoId is string && data.ultimoArtigoId.size() <= 128))
+        && data.tutorialConcluido is bool
+        && data.historicoDiario is list
+        && data.historicoDiario.size() <= 90
+        && (data.historicoDiario.size() == 0 || data.historicoDiario[0] is map)
+        && data.atualizadoEm is number;
+    }
+
+    function isValidPastaUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'nome',
+          'ordem',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'nome',
+          'parentId',
+          'tipoSistema',
+          'fixa',
+          'ordem',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.nome is string
+        && data.nome.size() >= 1
+        && data.nome.size() <= 200
+        && (!('parentId' in data) || (data.parentId is string && data.parentId.size() >= 1 && data.parentId.size() <= 128))
+        && (!('tipoSistema' in data) || (data.tipoSistema is string && data.tipoSistema.size() >= 1 && data.tipoSistema.size() <= 40))
+        && (!('fixa' in data) || (data.fixa is bool))
+        && data.ordem is number
+        && data.criadoEm is number
+        && data.atualizadoEm is number;
+    }
+
+    function isValidCodigoUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'nome',
+          'sigla',
+          'totalArtigos',
+          'ordem',
+          'criadoEm',
+          'atualizadoEm',
+          'syncVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'nome',
+          'sigla',
+          'pastaId',
+          'tipoDocumento',
+          'descricao',
+          'fonteArquivo',
+          'origem',
+          'senadoUrn',
+          'senadoUrl',
+          'senadoDataAtualizacao',
+          'senadoHashConteudo',
+          'ultimaSincronizacaoEm',
+          'historicoAlteracoesSenado',
+          'resumoUltimaAtualizacao',
+          'hifenizacaoVersao',
+          'totalArtigos',
+          'ordem',
+          'criadoEm',
+          'atualizadoEm',
+          'syncVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.nome is string
+        && data.nome.size() >= 1
+        && data.nome.size() <= 400
+        && data.sigla is string
+        && data.sigla.size() >= 1
+        && data.sigla.size() <= 80
+        && (!('pastaId' in data) || (data.pastaId is string && data.pastaId.size() >= 1 && data.pastaId.size() <= 128))
+        && (!('tipoDocumento' in data) || (data.tipoDocumento is string && data.tipoDocumento.size() >= 1 && data.tipoDocumento.size() <= 40))
+        && (!('descricao' in data) || (data.descricao is string && data.descricao.size() <= 2000))
+        && (!('fonteArquivo' in data) || (data.fonteArquivo is string && data.fonteArquivo.size() <= 300))
+        && (!('origem' in data) || (data.origem is string && data.origem in ['arquivo_local', 'senado_federal']))
+        && (!('senadoUrn' in data) || (data.senadoUrn is string && data.senadoUrn.size() <= 300))
+        && (!('senadoUrl' in data) || (data.senadoUrl is string && data.senadoUrl.size() <= 500))
+        && (!('senadoDataAtualizacao' in data) || (data.senadoDataAtualizacao is string && data.senadoDataAtualizacao.size() <= 80))
+        && (!('senadoHashConteudo' in data) || (data.senadoHashConteudo is string && data.senadoHashConteudo.size() <= 200))
+        && (!('ultimaSincronizacaoEm' in data) || (data.ultimaSincronizacaoEm is number))
+        && (!('historicoAlteracoesSenado' in data) || (data.historicoAlteracoesSenado is list && data.historicoAlteracoesSenado.size() <= 500 && (data.historicoAlteracoesSenado.size() == 0 || data.historicoAlteracoesSenado[0] is map)))
+        && (!('resumoUltimaAtualizacao' in data) || (data.resumoUltimaAtualizacao is map))
+        && (!('hifenizacaoVersao' in data) || (data.hifenizacaoVersao is number))
+        && data.totalArtigos is number
+        && data.ordem is number
+        && data.criadoEm is number
+        && data.atualizadoEm is number
+        && data.syncVersion is number;
+    }
+
+    function isValidArtigoUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'codigoId',
+          'numero',
+          'numeroSort',
+          'ordem',
+          'hierarquia',
+          'blocos',
+          'textoIntegral',
+          'favorito',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'codigoId',
+          'numero',
+          'numeroSort',
+          'ordem',
+          'tipoUnidade',
+          'subtipoMeta',
+          'hierarquia',
+          'epigrafe',
+          'blocos',
+          'textoIntegral',
+          'reunioesHifen',
+          'favorito',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.codigoId is string
+        && isValidId(data.codigoId)
+        && data.numero is string
+        && data.numero.size() >= 1
+        && data.numero.size() <= 120
+        && data.numeroSort is number
+        && data.ordem is number
+        && (!('tipoUnidade' in data) || (data.tipoUnidade is string && data.tipoUnidade.size() >= 1 && data.tipoUnidade.size() <= 40))
+        && (!('subtipoMeta' in data) || (data.subtipoMeta is map))
+        && data.hierarquia is map
+        && (!('epigrafe' in data) || (data.epigrafe is string && data.epigrafe.size() <= 600))
+        && data.blocos is list
+        && data.blocos.size() <= 1000
+        && (data.blocos.size() == 0 || data.blocos[0] is map)
+        && data.textoIntegral is string
+        && data.textoIntegral.size() <= 250000
+        && (!('reunioesHifen' in data) || (data.reunioesHifen is list && data.reunioesHifen.size() <= 300 && (data.reunioesHifen.size() == 0 || data.reunioesHifen[0] is map)))
+        && data.favorito is bool
+        && data.atualizadoEm is number;
+    }
+
+    function isValidGrifoUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'codigoId',
+          'artigoId',
+          'blocoId',
+          'corId',
+          'inicio',
+          'fim',
+          'trecho',
+          'contextoAntes',
+          'contextoDepois',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'codigoId',
+          'artigoId',
+          'blocoId',
+          'corId',
+          'inicio',
+          'fim',
+          'trecho',
+          'contextoAntes',
+          'contextoDepois',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.codigoId is string
+        && isValidId(data.codigoId)
+        && data.artigoId is string
+        && isValidId(data.artigoId)
+        && data.blocoId is string
+        && data.blocoId.size() >= 1
+        && data.blocoId.size() <= 128
+        && data.corId is string
+        && data.corId.size() >= 1
+        && data.corId.size() <= 80
+        && data.inicio is number
+        && data.fim is number
+        && data.trecho is string
+        && data.trecho.size() <= 20000
+        && data.contextoAntes is string
+        && data.contextoAntes.size() <= 500
+        && data.contextoDepois is string
+        && data.contextoDepois.size() <= 500
+        && data.criadoEm is number
+        && data.atualizadoEm is number;
+    }
+
+    function isValidAnotacaoUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'codigoId',
+          'artigoId',
+          'conteudoHtml',
+          'conteudoTexto',
+          'tags',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'codigoId',
+          'artigoId',
+          'blocoId',
+          'grifoId',
+          'inicio',
+          'fim',
+          'trechoSelecionado',
+          'conteudoHtml',
+          'conteudoTexto',
+          'jurisprudencia',
+          'tags',
+          'corId',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.codigoId is string
+        && isValidId(data.codigoId)
+        && data.artigoId is string
+        && isValidId(data.artigoId)
+        && (!('blocoId' in data) || (data.blocoId is string && data.blocoId.size() <= 128))
+        && (!('grifoId' in data) || (data.grifoId is string && data.grifoId.size() <= 128))
+        && (!('inicio' in data) || (data.inicio is number))
+        && (!('fim' in data) || (data.fim is number))
+        && (!('trechoSelecionado' in data) || (data.trechoSelecionado is string && data.trechoSelecionado.size() <= 20000))
+        && data.conteudoHtml is string
+        && data.conteudoHtml.size() <= 100000
+        && data.conteudoTexto is string
+        && data.conteudoTexto.size() <= 80000
+        && (!('jurisprudencia' in data) || (data.jurisprudencia is string && data.jurisprudencia.size() <= 20000))
+        && data.tags is list
+        && data.tags.size() <= 30
+        && (data.tags.size() == 0 || data.tags[0] is string)
+        && (!('corId' in data) || (data.corId is string && data.corId.size() <= 80))
+        && data.criadoEm is number
+        && data.atualizadoEm is number;
+    }
+
+    function isValidTagUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'nome',
+          'criadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'nome',
+          'criadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.nome is string
+        && data.nome.size() >= 1
+        && data.nome.size() <= 100
+        && data.criadoEm is number;
+    }
+
+    function isValidColecaoUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'nome',
+          'artigoIds',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'nome',
+          'descricao',
+          'artigoIds',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.nome is string
+        && data.nome.size() >= 1
+        && data.nome.size() <= 200
+        && (!('descricao' in data) || (data.descricao is string && data.descricao.size() <= 2000))
+        && data.artigoIds is list
+        && data.artigoIds.size() <= 2000
+        && (data.artigoIds.size() == 0 || data.artigoIds[0] is string)
+        && data.criadoEm is number
+        && data.atualizadoEm is number;
+    }
+
+    function isValidProgressoUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'artigoId',
+          'codigoId',
+          'status',
+          'repeticoes',
+          'acessadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'artigoId',
+          'codigoId',
+          'status',
+          'repeticoes',
+          'proximaRevisaoEm',
+          'ultimaRevisaoEm',
+          'acessadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.artigoId is string
+        && isValidId(data.artigoId)
+        && data.codigoId is string
+        && isValidId(data.codigoId)
+        && data.status is string
+        && data.status in ['nao_estudado', 'estudado', 'revisar', 'dominado']
+        && data.repeticoes is number
+        && data.repeticoes >= 0
+        && data.repeticoes <= 100
+        && (!('proximaRevisaoEm' in data) || (data.proximaRevisaoEm is number))
+        && (!('ultimaRevisaoEm' in data) || (data.ultimaRevisaoEm is number))
+        && data.acessadoEm is number;
+    }
+
+    function isValidMapaMentalUsuario(data, userId, docId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'titulo',
+          'nos',
+          'conexoes',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'titulo',
+          'descricao',
+          'codigoId',
+          'nos',
+          'conexoes',
+          'viewport',
+          'criadoEm',
+          'atualizadoEm',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSubOwner(data, userId, docId)
+        && data.titulo is string
+        && data.titulo.size() >= 1
+        && data.titulo.size() <= 240
+        && (!('descricao' in data) || (data.descricao is string && data.descricao.size() <= 2000))
+        && (!('codigoId' in data) || (data.codigoId is string && data.codigoId.size() <= 128))
+        && data.nos is list
+        && data.nos.size() <= 500
+        && (data.nos.size() == 0 || data.nos[0] is map)
+        && data.conexoes is list
+        && data.conexoes.size() <= 1000
+        && (data.conexoes.size() == 0 || data.conexoes[0] is map)
+        && (!('viewport' in data) || (data.viewport is map))
+        && data.criadoEm is number
+        && data.atualizadoEm is number;
     }
 
     match /users/{userId} {
@@ -100,9 +582,347 @@ service cloud.firestore {
           'emailVerified',
           'escalaFonteInterface',
           'tamanhoFonteLeitor',
+          'syncStudyRev',
+          'syncContentRev',
+          'syncDeviceId',
           'updatedAt'
         ]);
       allow delete: if isValidId(userId) && isOwner(userId) && isEmailVerified();
+
+      match /appConfig/{configId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(configId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(configId)
+          && isValidUserAppConfig(incoming(), userId, configId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(configId)
+          && isValidUserAppConfig(incoming(), userId, configId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'cores',
+            'preferencias',
+            'metaDiariaArtigos',
+            'ultimoCodigoId',
+            'ultimoArtigoId',
+            'tutorialConcluido',
+            'historicoDiario',
+            'atualizadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(configId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /pastas/{pastaId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(pastaId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(pastaId)
+          && isValidPastaUsuario(incoming(), userId, pastaId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(pastaId)
+          && isValidPastaUsuario(incoming(), userId, pastaId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nome',
+            'parentId',
+            'tipoSistema',
+            'fixa',
+            'ordem',
+            'criadoEm',
+            'atualizadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(pastaId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /codigos/{codigoId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(codigoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(codigoId)
+          && isValidCodigoUsuario(incoming(), userId, codigoId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(codigoId)
+          && isValidCodigoUsuario(incoming(), userId, codigoId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nome',
+            'sigla',
+            'pastaId',
+            'tipoDocumento',
+            'descricao',
+            'fonteArquivo',
+            'origem',
+            'senadoUrn',
+            'senadoUrl',
+            'senadoDataAtualizacao',
+            'senadoHashConteudo',
+            'ultimaSincronizacaoEm',
+            'historicoAlteracoesSenado',
+            'resumoUltimaAtualizacao',
+            'hifenizacaoVersao',
+            'totalArtigos',
+            'ordem',
+            'criadoEm',
+            'atualizadoEm',
+            'syncVersion',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(codigoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /artigos/{artigoId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(artigoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(artigoId)
+          && isValidArtigoUsuario(incoming(), userId, artigoId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(artigoId)
+          && isValidArtigoUsuario(incoming(), userId, artigoId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'codigoId',
+            'numero',
+            'numeroSort',
+            'ordem',
+            'tipoUnidade',
+            'subtipoMeta',
+            'hierarquia',
+            'epigrafe',
+            'blocos',
+            'textoIntegral',
+            'reunioesHifen',
+            'favorito',
+            'atualizadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(artigoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /grifos/{grifoId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(grifoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(grifoId)
+          && isValidGrifoUsuario(incoming(), userId, grifoId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(grifoId)
+          && isValidGrifoUsuario(incoming(), userId, grifoId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'codigoId',
+            'artigoId',
+            'blocoId',
+            'corId',
+            'inicio',
+            'fim',
+            'trecho',
+            'contextoAntes',
+            'contextoDepois',
+            'criadoEm',
+            'atualizadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(grifoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /anotacoes/{anotacaoId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(anotacaoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(anotacaoId)
+          && isValidAnotacaoUsuario(incoming(), userId, anotacaoId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(anotacaoId)
+          && isValidAnotacaoUsuario(incoming(), userId, anotacaoId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'codigoId',
+            'artigoId',
+            'blocoId',
+            'grifoId',
+            'inicio',
+            'fim',
+            'trechoSelecionado',
+            'conteudoHtml',
+            'conteudoTexto',
+            'jurisprudencia',
+            'tags',
+            'corId',
+            'criadoEm',
+            'atualizadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(anotacaoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /tags/{tagId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(tagId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(tagId)
+          && isValidTagUsuario(incoming(), userId, tagId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(tagId)
+          && isValidTagUsuario(incoming(), userId, tagId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nome',
+            'criadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(tagId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /colecoes/{colecaoId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(colecaoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(colecaoId)
+          && isValidColecaoUsuario(incoming(), userId, colecaoId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(colecaoId)
+          && isValidColecaoUsuario(incoming(), userId, colecaoId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nome',
+            'descricao',
+            'artigoIds',
+            'criadoEm',
+            'atualizadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(colecaoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /progressos/{progressoId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(progressoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(progressoId)
+          && isValidProgressoUsuario(incoming(), userId, progressoId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(progressoId)
+          && isValidProgressoUsuario(incoming(), userId, progressoId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'artigoId',
+            'codigoId',
+            'status',
+            'repeticoes',
+            'proximaRevisaoEm',
+            'ultimaRevisaoEm',
+            'acessadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(progressoId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /mapasMentais/{mapaId} {
+        allow get: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(mapaId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && isEmailVerified() && isValidId(userId)
+          && resource.data.ownerUid == request.auth.uid;
+        allow create: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(mapaId)
+          && isValidMapaMentalUsuario(incoming(), userId, mapaId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(mapaId)
+          && isValidMapaMentalUsuario(incoming(), userId, mapaId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'titulo',
+            'descricao',
+            'codigoId',
+            'nos',
+            'conexoes',
+            'viewport',
+            'criadoEm',
+            'atualizadoEm',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(mapaId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
     }
   }
 }

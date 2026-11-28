@@ -15,6 +15,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { SenadoFederalSettingsPanel } from '@/src/components/SenadoFederalSettingsPanel';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { db } from '@/src/db/database';
+import { executarSemHooksNuvem } from '@/src/services/cloudSync';
 import { type AbaConfiguracoes, useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import { sanitizarUrlSegura } from '@/src/utils/security';
 import {
@@ -94,21 +95,33 @@ export const SettingsView: React.FC = () => {
   const contagemAnotacoes = useLiveQuery(() => db.anotacoes.count(), []) ?? 0;
 
   const limparTodosDados = async () => {
-    await db.transaction(
-      'rw',
-      [db.codigos, db.artigos, db.grifos, db.anotacoes, db.tags, db.colecoes, db.progressos],
-      async () => {
-        await Promise.all([
-          db.codigos.clear(),
-          db.artigos.clear(),
-          db.grifos.clear(),
-          db.anotacoes.clear(),
-          db.tags.clear(),
-          db.colecoes.clear(),
-          db.progressos.clear(),
-        ]);
-      }
-    );
+    await executarSemHooksNuvem(async () => {
+      await db.transaction(
+        'rw',
+        [
+          db.codigos,
+          db.artigos,
+          db.grifos,
+          db.anotacoes,
+          db.tags,
+          db.colecoes,
+          db.progressos,
+          db.mapasMentais,
+        ],
+        async () => {
+          await Promise.all([
+            db.codigos.clear(),
+            db.artigos.clear(),
+            db.grifos.clear(),
+            db.anotacoes.clear(),
+            db.tags.clear(),
+            db.colecoes.clear(),
+            db.progressos.clear(),
+            db.mapasMentais.clear(),
+          ]);
+        }
+      );
+    });
     useLeiSecaStore.setState({ codigoAtivoId: null, artigoAtivoId: null });
     setConfirmandoLimpar(false);
     mostrarToast('Banco local limpo com sucesso.', 'info');
@@ -504,46 +517,46 @@ export const SettingsView: React.FC = () => {
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
               Armazenamento local e privacidade
             </h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              Seus dados ficam armazenados localmente via IndexedDB e funcionam 100% offline.
-            </p>
+              <p className="text-xs text-[var(--text-muted)]">
+                Seus dados ficam salvos na sua conta em nuvem e em cache local via IndexedDB para funcionar mesmo offline.
+              </p>
+            </div>
+            <Database className="h-5 w-5 text-[var(--text-muted)]" aria-hidden="true" />
           </div>
-          <Database className="h-5 w-5 text-[var(--text-muted)]" aria-hidden="true" />
-        </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
-          <div className="rounded-lg bg-[var(--bg-canvas)] p-3">
-            <span className="block text-[var(--text-muted)]">Códigos</span>
-            <span className="mt-1 block text-lg font-semibold font-mono-tabular text-[var(--text-primary)]">
-              {contagemCodigos}
-            </span>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+            <div className="rounded-lg bg-[var(--bg-canvas)] p-3">
+              <span className="block text-[var(--text-muted)]">Códigos</span>
+              <span className="mt-1 block text-lg font-semibold font-mono-tabular text-[var(--text-primary)]">
+                {contagemCodigos}
+              </span>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-canvas)] p-3">
+              <span className="block text-[var(--text-muted)]">Artigos</span>
+              <span className="mt-1 block text-lg font-semibold font-mono-tabular text-[var(--text-primary)]">
+                {contagemArtigos}
+              </span>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-canvas)] p-3">
+              <span className="block text-[var(--text-muted)]">Grifos</span>
+              <span className="mt-1 block text-lg font-semibold font-mono-tabular text-[var(--text-primary)]">
+                {contagemGrifos}
+              </span>
+            </div>
+            <div className="rounded-lg bg-[var(--bg-canvas)] p-3">
+              <span className="block text-[var(--text-muted)]">Anotações</span>
+              <span className="mt-1 block text-lg font-semibold font-mono-tabular text-[var(--text-primary)]">
+                {contagemAnotacoes}
+              </span>
+            </div>
           </div>
-          <div className="rounded-lg bg-[var(--bg-canvas)] p-3">
-            <span className="block text-[var(--text-muted)]">Artigos</span>
-            <span className="mt-1 block text-lg font-semibold font-mono-tabular text-[var(--text-primary)]">
-              {contagemArtigos}
-            </span>
-          </div>
-          <div className="rounded-lg bg-[var(--bg-canvas)] p-3">
-            <span className="block text-[var(--text-muted)]">Grifos</span>
-            <span className="mt-1 block text-lg font-semibold font-mono-tabular text-[var(--text-primary)]">
-              {contagemGrifos}
-            </span>
-          </div>
-          <div className="rounded-lg bg-[var(--bg-canvas)] p-3">
-            <span className="block text-[var(--text-muted)]">Anotações</span>
-            <span className="mt-1 block text-lg font-semibold font-mono-tabular text-[var(--text-primary)]">
-              {contagemAnotacoes}
-            </span>
-          </div>
-        </div>
 
-        <div className="flex items-start gap-2.5 rounded-lg bg-[var(--bg-canvas)] p-3.5 text-xs text-[var(--text-secondary)]">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
-          <span>
-            Nenhum arquivo PDF/DOCX enviado nem suas anotações são transmitidos para servidores externos. A arquitetura está preparada para sincronização futura opcional, mantendo o controle total no seu navegador por padrão.
-          </span>
-        </div>
+          <div className="flex items-start gap-2.5 rounded-lg bg-[var(--bg-canvas)] p-3.5 text-xs text-[var(--text-secondary)]">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+            <span>
+              Tudo o que você cria na sua conta (códigos, artigos, pastas, grifos, anotações, revisões, mapas mentais e preferências) é armazenado de forma isolada e sincronizado automaticamente ao acessar sua conta em outros dispositivos.
+            </span>
+          </div>
 
         <div className="pt-2 flex items-center justify-end gap-2">
           {confirmandoLimpar ? (

@@ -112,6 +112,9 @@ export interface PerfilUsuarioFirestore {
   emailVerified: boolean;
   escalaFonteInterface: number;
   tamanhoFonteLeitor: number;
+  syncStudyRev?: number;
+  syncContentRev?: number;
+  syncDeviceId?: string;
 }
 
 function detectarProvedor(user: User): 'google' | 'password' {
@@ -153,6 +156,9 @@ export async function sincronizarPerfilUsuario(
 
   let escalaFonteInterface = ESCALA_FONTE_INTERFACE_PADRAO;
   let tamanhoFonteLeitor = TAMANHO_FONTE_LEITOR_PADRAO;
+  let syncStudyRev = 0;
+  let syncContentRev = 0;
+  let syncDeviceId: string | undefined;
 
   if (!existente) {
     const payload: Record<string, unknown> = {
@@ -163,6 +169,8 @@ export async function sincronizarPerfilUsuario(
       emailVerified: true,
       escalaFonteInterface,
       tamanhoFonteLeitor,
+      syncStudyRev: 0,
+      syncContentRev: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -185,6 +193,18 @@ export async function sincronizarPerfilUsuario(
     tamanhoFonteLeitor = normalizarTamanhoFonteLeitor(
       temLeitorSalvo ? (dadosExistentes?.tamanhoFonteLeitor as number) : undefined
     );
+    syncStudyRev =
+      typeof dadosExistentes?.syncStudyRev === 'number'
+        ? Math.max(0, Math.floor(dadosExistentes.syncStudyRev))
+        : 0;
+    syncContentRev =
+      typeof dadosExistentes?.syncContentRev === 'number'
+        ? Math.max(0, Math.floor(dadosExistentes.syncContentRev))
+        : 0;
+    syncDeviceId =
+      typeof dadosExistentes?.syncDeviceId === 'string' && dadosExistentes.syncDeviceId.trim()
+        ? dadosExistentes.syncDeviceId.trim().slice(0, 128)
+        : undefined;
 
     const payloadAtualizacao: Record<string, unknown> = {
       displayName,
@@ -217,6 +237,9 @@ export async function sincronizarPerfilUsuario(
     emailVerified: true,
     escalaFonteInterface,
     tamanhoFonteLeitor,
+    syncStudyRev,
+    syncContentRev,
+    ...(syncDeviceId ? { syncDeviceId } : {}),
   };
 }
 
