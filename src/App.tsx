@@ -510,7 +510,7 @@ export default function App() {
       <OfflineIndicator />
 
       {toast && (
-        <div className="print-hidden pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+        <div className="print-hidden pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center sm:justify-end px-3 sm:px-6 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
           <div
             role="status"
             aria-live="polite"
@@ -531,7 +531,7 @@ export default function App() {
                 <Info className="h-4 w-4 text-[var(--accent-primary)]" />
               )}
             </span>
-            <span className="min-w-0 text-center leading-snug [overflow-wrap:anywhere]">
+            <span className="min-w-0 text-center sm:text-left leading-snug [overflow-wrap:anywhere]">
               {toast.mensagem}
             </span>
             <button
