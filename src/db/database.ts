@@ -8,6 +8,7 @@ import type {
   ConfiguracaoUsuario,
   CorConfig,
   Grifo,
+  MapaMental,
   Pasta,
   Progresso,
   Tag,
@@ -110,6 +111,7 @@ export const CONFIGURACAO_PADRAO: ConfiguracaoUsuario = {
     painelNotasAberto: false,
     painelNotasLargura: 360,
     modoFocoTotal: false,
+    atualizacaoAutomaticaSenado: true,
   },
   metaDiariaArtigos: 15,
   tutorialConcluido: false,
@@ -176,6 +178,7 @@ export class LeiSecaDatabase extends Dexie {
   tags!: Table<Tag, string>;
   colecoes!: Table<Colecao, string>;
   progressos!: Table<Progresso, string>;
+  mapasMentais!: Table<MapaMental, string>;
   configuracoes!: Table<ConfiguracaoUsuario, string>;
 
   constructor() {
@@ -257,6 +260,19 @@ export class LeiSecaDatabase extends Dexie {
           });
         }
       });
+
+    this.version(4).stores({
+      pastas: 'id, parentId, tipoSistema, ordem',
+      codigos: 'id, pastaId, tipoDocumento, sigla, ordem, atualizadoEm',
+      artigos: 'id, codigoId, [codigoId+ordem], numero, numeroSort, favorito',
+      grifos: 'id, codigoId, artigoId, [artigoId+blocoId], corId, criadoEm',
+      anotacoes: 'id, codigoId, artigoId, grifoId, corId, *tags, atualizadoEm',
+      tags: 'id, &nome',
+      colecoes: 'id, nome, atualizadoEm',
+      progressos: 'id, artigoId, codigoId, status, proximaRevisaoEm, acessadoEm',
+      mapasMentais: 'id, codigoId, titulo, atualizadoEm',
+      configuracoes: 'id',
+    });
   }
 }
 
@@ -481,21 +497,32 @@ export async function registrarAtividadeDiaria(tipo: 'artigo' | 'grifo' | 'anota
 }
 
 export async function exportarBackupCompleto(): Promise<BackupCompleto> {
-  const [pastas, codigos, artigos, grifos, anotacoes, tags, colecoes, progressos, configuracao] =
-    await Promise.all([
-      db.pastas.toArray(),
-      db.codigos.toArray(),
-      db.artigos.toArray(),
-      db.grifos.toArray(),
-      db.anotacoes.toArray(),
-      db.tags.toArray(),
-      db.colecoes.toArray(),
-      db.progressos.toArray(),
-      db.configuracoes.get('default'),
-    ]);
+  const [
+    pastas,
+    codigos,
+    artigos,
+    grifos,
+    anotacoes,
+    tags,
+    colecoes,
+    progressos,
+    mapasMentais,
+    configuracao,
+  ] = await Promise.all([
+    db.pastas.toArray(),
+    db.codigos.toArray(),
+    db.artigos.toArray(),
+    db.grifos.toArray(),
+    db.anotacoes.toArray(),
+    db.tags.toArray(),
+    db.colecoes.toArray(),
+    db.progressos.toArray(),
+    db.mapasMentais.toArray(),
+    db.configuracoes.get('default'),
+  ]);
 
   return {
-    versaoSchema: 3,
+    versaoSchema: 4,
     exportadoEm: Date.now(),
     aplicacao: 'lei-seca',
     pastas,
@@ -506,6 +533,7 @@ export async function exportarBackupCompleto(): Promise<BackupCompleto> {
     tags,
     colecoes,
     progressos,
+    mapasMentais,
     configuracao,
   };
 }
@@ -568,6 +596,16 @@ export async function importarBackupCompleto(
   const progressosSeguros = Array.isArray(payload.progressos)
     ? payload.progressos.filter(registroTemIdValido)
     : [];
+  const mapasMentaisSeguros = Array.isArray(payload.mapasMentais)
+    ? payload.mapasMentais
+        .filter(registroTemIdValido)
+        .filter(
+          (m) =>
+            typeof m.titulo === 'string' &&
+            Array.isArray(m.nos) &&
+            Array.isArray(m.conexoes)
+        )
+    : [];
 
   let configSegura: ConfiguracaoUsuario | null = null;
   if (payload.configuracao && typeof payload.configuracao === 'object' && modo === 'substituir') {
@@ -612,7 +650,18 @@ export async function importarBackupCompleto(
 
   await db.transaction(
     'rw',
-    [db.pastas, db.codigos, db.artigos, db.grifos, db.anotacoes, db.tags, db.colecoes, db.progressos, db.configuracoes],
+    [
+      db.pastas,
+      db.codigos,
+      db.artigos,
+      db.grifos,
+      db.anotacoes,
+      db.tags,
+      db.colecoes,
+      db.progressos,
+      db.mapasMentais,
+      db.configuracoes,
+    ],
     async () => {
       if (modo === 'substituir') {
         await Promise.all([
@@ -624,6 +673,7 @@ export async function importarBackupCompleto(
           db.tags.clear(),
           db.colecoes.clear(),
           db.progressos.clear(),
+          db.mapasMentais.clear(),
         ]);
       }
 
@@ -635,6 +685,7 @@ export async function importarBackupCompleto(
       if (tagsSeguras.length) await db.tags.bulkPut(tagsSeguras);
       if (colecoesSeguras.length) await db.colecoes.bulkPut(colecoesSeguras);
       if (progressosSeguros.length) await db.progressos.bulkPut(progressosSeguros);
+      if (mapasMentaisSeguros.length) await db.mapasMentais.bulkPut(mapasMentaisSeguros);
       if (configSegura && modo === 'substituir') {
         await db.configuracoes.put(configSegura);
       }

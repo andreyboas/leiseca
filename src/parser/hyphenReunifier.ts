@@ -33,7 +33,7 @@ const REGEX_LINHA_TERMINA_HIFEN =
 const REGEX_CONTINUACAO_PALAVRA = /^(§|[\p{L}\p{N}]+)([\s\S]*)$/u;
 
 const REGEX_INICIO_ESTRUTURA_BLOQUEIO =
-  /^(?:PARTE\s+(?:GERAL|ESPECIAL|[IVXLCDM]+|\w+)|LIVRO\s+(?:[IVXLCDM]+|\w+)|T[ÍI]TULO\s+(?:[IVXLCDM]+|\d+)|CAP[ÍI]TULO\s+(?:[IVXLCDM]+|\d+)|SE[ÇC][ÃA]O\s+(?:[IVXLCDM]+|\d+)|SUBSE[ÇC][ÃA]O\s+(?:[IVXLCDM]+|\d+)|Art\.?\s*\d+|Par[áa]grafo\s+[úu]nico|§\s*\d+|[IVXLCDM]{1,7}\s*[-–—]\s+|[a-z]{1,2}\)\s+)/i;
+  /^(?:PARTE\s+(?:GERAL|ESPECIAL|PRELIMINAR|INTRODUT[ÓO]RIA|[UÚ]NIC[AO]|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|LIVRO\s+(?:COMPLEMENTAR|PRELIMINAR|[UÚ]NICO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|T[ÍI]TULO\s+(?:[UÚ]NICO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|CAP[ÍI]TULO\s+(?:[UÚ]NICO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|SE[ÇC][ÃA]O\s+(?:[UÚ]NICA|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|SUBSE[ÇC][ÃA]O\s+(?:[UÚ]NICA|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|Art\.?\s*\d+|Par[áa]grafo\s+[úu]nico|§\s*\d+|[IVXLCDM]{1,7}\s*[-–—]\s+|[a-z]{1,2}\)\s+)/i;
 
 export function gerarChavePreferenciaHifen(esquerda: string, direita: string): string {
   return `${esquerda.trim().toLowerCase()}|${direita.trim().toLowerCase()}`;

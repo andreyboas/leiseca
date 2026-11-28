@@ -11,7 +11,7 @@ const SECOES: readonly PaginaAtiva[] = [
   'leitor',
   'anotacoes',
   'revisao',
-  'flashcards',
+  'mapas',
   'exportar',
   'configuracoes',
 ];

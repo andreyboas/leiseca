@@ -4,7 +4,7 @@
  * - Validação de URLs externas (https-only por padrão)
  * - Guarda contra Prototype Pollution em JSON
  * - Validação de assinatura (magic bytes) e tamanho de arquivos enviados
- * - Proteção contra Formula Injection em exportações CSV/Anki
+ * - Proteção contra Formula Injection em exportações CSV
  * - Redação de mensagens internas para UI
  */
 
@@ -415,10 +415,6 @@ export function escaparCelulaCsvSegura(valor: string): string {
     ? `'${semQuebras}`
     : semQuebras;
   return `"${prefixoSeguro.replace(/"/g, '""')}"`;
-}
-
-export function escaparHtmlAnki(valor: string): string {
-  return escaparHtml(String(valor ?? ''));
 }
 
 export function validarCorCssSegura(valor: string | undefined, fallback: string): string {

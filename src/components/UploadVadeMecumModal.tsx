@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   Check,
-  FileText,
   FolderOpen,
   Merge,
   Scissors,
@@ -11,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useMemo, useRef, useState } from 'react';
+import { BookLoader } from '@/src/components/BookLoader';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookLoader } from '@/src/components/BookLoader';
 import { db, ID_PASTAS_RAIZ } from '@/src/db/database';

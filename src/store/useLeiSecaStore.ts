@@ -24,6 +24,14 @@ import {
 } from '@/src/parser/hyphenReunifier';
 import { detectarCodigosNoTexto } from '@/src/parser/legalParser';
 import { VADE_MECUM_AMOSTRA_TEXTO } from '@/src/parser/sampleVadeMecum';
+import {
+  baixarNormaDoSenado,
+  consultarMetadadosNormaSenado,
+} from '@/src/services/senadoClient';
+import {
+  computarDiffArtigosSenado,
+  construirHistoricoInicialSenado,
+} from '@/src/services/senadoDiff';
 import type {
   Anotacao,
   Artigo,
@@ -37,6 +45,8 @@ import type {
   Pasta,
   PreferenciasLeitura,
   Progresso,
+  RegistroAlteracaoSenado,
+  ResumoUltimaAtualizacaoSenado,
   StatusEstudo,
   TipoDocumento,
 } from '@/src/types/domain';
@@ -54,7 +64,7 @@ export type PaginaAtiva =
   | 'leitor'
   | 'anotacoes'
   | 'revisao'
-  | 'flashcards'
+  | 'mapas'
   | 'exportar'
   | 'configuracoes';
 
@@ -70,6 +80,19 @@ export interface NotificacaoToast {
   tipo: 'sucesso' | 'erro' | 'info';
 }
 
+export type AbaConfiguracoes = 'geral' | 'marcadores' | 'senado' | 'armazenamento';
+
+export interface ResumoSincAutoSenado {
+  executadaEm: number;
+  codigosVerificados: number;
+  codigosAtualizados: number;
+  adicionados: number;
+  revogados: number;
+  alterados: number;
+  siglasAtualizadas: string[];
+  falhas: number;
+}
+
 export interface ItemImportacao {
   idTemp?: string;
   nome: string;
@@ -77,6 +100,25 @@ export interface ItemImportacao {
   texto: string;
   textoRaw?: string;
   fonteArquivo?: string;
+  origem?: 'arquivo_local' | 'senado_federal';
+  senadoUrn?: string;
+  senadoUrl?: string;
+  senadoDataAtualizacao?: string;
+  senadoHashConteudo?: string;
+  ultimaSincronizacaoEm?: number;
+  historicoAlteracoesSenado?: RegistroAlteracaoSenado[];
+}
+
+export interface StatusAtualizacaoSenado {
+  codigoId: string;
+  urn: string;
+  sigla: string;
+  nome: string;
+  temAtualizacao: boolean;
+  dataAtualizacaoLocal?: string;
+  dataAtualizacaoRemota?: string | null;
+  ultimaSincronizacaoEm?: number;
+  erro?: string;
 }
 
 export interface ResultadoReprocessamento {
@@ -90,17 +132,21 @@ export interface ResultadoReprocessamento {
 export interface OpcoesImportacao {
   tipoDocumento?: TipoDocumento;
   pastaDestinoId?: string;
+  silencioso?: boolean;
 }
 
 interface LeiSecaState {
   inicializado: boolean;
   pagina: PaginaAtiva;
+  abaConfiguracoes: AbaConfiguracoes;
   codigoAtivoId: string | null;
   artigoAtivoId: string | null;
   buscaGlobalAberta: boolean;
   sidebarLeitorAberta: boolean;
   painelNotasAberto: boolean;
   modoMemorizacao: boolean;
+  sincronizandoSenadoAuto: boolean;
+  ultimoResumoSincSenado: ResumoSincAutoSenado | null;
   configuracao: ConfiguracaoUsuario;
   undoStack: ComandoHistorico[];
   redoStack: ComandoHistorico[];
@@ -109,6 +155,7 @@ interface LeiSecaState {
 
   inicializar: () => Promise<void>;
   navegarPara: (pagina: PaginaAtiva) => void;
+  definirAbaConfiguracoes: (aba: AbaConfiguracoes) => void;
   abrirArtigoNoLeitor: (codigoId: string, artigoId?: string) => Promise<void>;
   definirArtigoAtivo: (artigoId: string) => Promise<void>;
   setBuscaGlobalAberta: (aberta: boolean) => void;
@@ -152,6 +199,39 @@ interface LeiSecaState {
     artigosPreParseados?: Record<string, Artigo[]>,
     opcoes?: OpcoesImportacao
   ) => Promise<Codigo[]>;
+  importarNormasDoSenado: (
+    itens: Array<{ urn: string; nome: string; sigla: string }>,
+    opcoes?: {
+      pastaDestinoId?: string;
+      aoProgresso?: (info: {
+        indice: number;
+        total: number;
+        sigla: string;
+        nome: string;
+      }) => void;
+    }
+  ) => Promise<{
+    importados: number;
+    atualizados: number;
+    semMudancas: number;
+    falhas: Array<{ sigla: string; erro: string }>;
+  }>;
+  verificarAtualizacoesSenado: (
+    codigoIds?: string[]
+  ) => Promise<StatusAtualizacaoSenado[]>;
+  atualizarCodigoDoSenado: (
+    codigoId: string,
+    opcoes?: { silencioso?: boolean }
+  ) => Promise<{
+    atualizado: boolean;
+    semMudancas?: boolean;
+    resultado?: ResultadoReprocessamento | null;
+    resumoMudancas?: ResumoUltimaAtualizacaoSenado;
+  }>;
+  executarSincronizacaoAutomaticaSenado: (opcoes?: {
+    forcar?: boolean;
+    silencioso?: boolean;
+  }) => Promise<ResumoSincAutoSenado | null>;
   carregarAmostraDemonstracao: () => Promise<void>;
   reprocessarCodigo: (codigoId: string) => Promise<ResultadoReprocessamento | null>;
   reprocessarCodigosLegados: () => Promise<void>;
@@ -200,6 +280,8 @@ export function aplicarTemaNoDocumento(tema: PreferenciasLeitura['tema']) {
 }
 
 let listenerFonteRegistrado = false;
+let agendadorSenadoRegistrado = false;
+const INTERVALO_SYNC_AUTOMATICA_MS = 4 * 60 * 60 * 1000; // 4 horas
 
 export function aplicarTamanhoFonteNoDocumento(
   _escalaInterface?: number | null,
@@ -241,12 +323,15 @@ function novoId(prefixo: string): string {
 export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
   inicializado: false,
   pagina: 'inicio',
+  abaConfiguracoes: 'geral',
   codigoAtivoId: null,
   artigoAtivoId: null,
   buscaGlobalAberta: false,
   sidebarLeitorAberta: false,
   painelNotasAberto: false,
   modoMemorizacao: false,
+  sincronizandoSenadoAuto: false,
+  ultimoResumoSincSenado: null,
   configuracao: CONFIGURACAO_PADRAO,
   undoStack: [],
   redoStack: [],
@@ -288,9 +373,21 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
     });
     // Migração automática e não destrutiva para códigos importados antes da correção de hifenização
     void get().reprocessarCodigosLegados();
+
+    // Sincronização automática periódica do Senado Federal (PECs, Emendas, novos artigos e revogações)
+    if (typeof window !== 'undefined' && !agendadorSenadoRegistrado) {
+      agendadorSenadoRegistrado = true;
+      window.setTimeout(() => {
+        void get().executarSincronizacaoAutomaticaSenado({ silencioso: true });
+      }, 2500);
+      window.setInterval(() => {
+        void get().executarSincronizacaoAutomaticaSenado({ silencioso: true });
+      }, INTERVALO_SYNC_AUTOMATICA_MS);
+    }
   },
 
   navegarPara: (pagina) => set({ pagina }),
+  definirAbaConfiguracoes: (abaConfiguracoes) => set({ abaConfiguracoes }),
 
   abrirArtigoNoLeitor: async (codigoId, artigoId) => {
     let codigoFinalId = codigoId;
@@ -817,8 +914,15 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
         pastaId: pastaIdFinal,
         tipoDocumento: tipoDoc,
         fonteArquivo: item.fonteArquivo,
+        origem: item.origem,
+        senadoUrn: item.senadoUrn,
+        senadoUrl: item.senadoUrl,
+        senadoDataAtualizacao: item.senadoDataAtualizacao,
+        senadoHashConteudo: item.senadoHashConteudo,
+        ultimaSincronizacaoEm: item.ultimaSincronizacaoEm,
+        historicoAlteracoesSenado: item.historicoAlteracoesSenado,
         textoBrutoOriginal: item.textoRaw || item.texto,
-        hifenizacaoVersao: 2,
+        hifenizacaoVersao: 3,
         totalArtigos: artigos.length,
         ordem: existentesCodigos + idx,
         criadoEm: agora,
@@ -839,11 +943,357 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
       }
     });
 
-    get().mostrarToast(
-      `${novosCodigos.length} documento(s) e ${todosArtigos.length} unidade(s) importados.`,
-      'sucesso'
-    );
+    if (!opcoes?.silencioso) {
+      get().mostrarToast(
+        `${novosCodigos.length} documento(s) e ${todosArtigos.length} unidade(s) importados.`,
+        'sucesso'
+      );
+    }
     return novosCodigos;
+  },
+
+  importarNormasDoSenado: async (itens, opcoes) => {
+    await garantirPastasRaiz();
+    const existentes = await db.codigos.toArray();
+    const porUrn = new Map<string, Codigo>();
+    for (const cod of existentes) {
+      if (cod.senadoUrn) porUrn.set(cod.senadoUrn.toLowerCase(), cod);
+    }
+
+    let importados = 0;
+    let atualizados = 0;
+    let semMudancas = 0;
+    const falhas: Array<{ sigla: string; erro: string }> = [];
+
+    for (let i = 0; i < itens.length; i++) {
+      const item = itens[i];
+      opcoes?.aoProgresso?.({
+        indice: i + 1,
+        total: itens.length,
+        sigla: item.sigla,
+        nome: item.nome,
+      });
+
+      try {
+        const existente = porUrn.get(item.urn.toLowerCase());
+        if (existente) {
+          const res = await get().atualizarCodigoDoSenado(existente.id, {
+            silencioso: true,
+          });
+          if (res.atualizado) atualizados += 1;
+          else semMudancas += 1;
+          continue;
+        }
+
+        const baixado = await baixarNormaDoSenado(item.urn);
+        const agora = Date.now();
+        const criados = await get().importarCodigosConfirmados(
+          [
+            {
+              nome: item.nome,
+              sigla: item.sigla,
+              texto: baixado.textoLimpo,
+              textoRaw: baixado.textoLimpo,
+              fonteArquivo: 'Senado Federal (Portal Normas)',
+              origem: 'senado_federal',
+              senadoUrn: baixado.metadados.urn,
+              senadoUrl: baixado.metadados.urlDocumento,
+              senadoDataAtualizacao: baixado.metadados.dataAtualizacao || undefined,
+              senadoHashConteudo: baixado.hashConteudo,
+              ultimaSincronizacaoEm: agora,
+            },
+          ],
+          undefined,
+          {
+            tipoDocumento: 'lei_codigo',
+            pastaDestinoId: opcoes?.pastaDestinoId || ID_PASTAS_RAIZ.vade_mecum,
+            silencioso: true,
+          }
+        );
+        if (criados[0]) {
+          const artsCriados = await db.artigos
+            .where('codigoId')
+            .equals(criados[0].id)
+            .toArray();
+          const historicoInicial = construirHistoricoInicialSenado({
+            artigos: artsCriados,
+            alteracoesApi: baixado.metadados.alteracoesLegislativas,
+            detectadoEm: agora,
+          });
+          if (historicoInicial.length > 0) {
+            await db.codigos.update(criados[0].id, {
+              historicoAlteracoesSenado: historicoInicial,
+            });
+          }
+        }
+        importados += 1;
+      } catch (err) {
+        falhas.push({
+          sigla: item.sigla,
+          erro: err instanceof Error ? err.message : 'Falha ao importar do Senado Federal.',
+        });
+      }
+    }
+
+    if (importados > 0 || atualizados > 0) {
+      const partes: string[] = [];
+      if (importados > 0) partes.push(`${importados} importado(s)`);
+      if (atualizados > 0) partes.push(`${atualizados} atualizado(s)`);
+      if (semMudancas > 0) partes.push(`${semMudancas} já atual(is)`);
+      get().mostrarToast(
+        `Senado Federal: ${partes.join(' · ')}.`,
+        falhas.length > 0 ? 'info' : 'sucesso'
+      );
+    } else if (semMudancas > 0 && falhas.length === 0) {
+      get().mostrarToast('Todos os diplomas selecionados já estão na versão mais recente.', 'info');
+    } else if (falhas.length > 0) {
+      get().mostrarToast(
+        `Não foi possível baixar ${falhas.length} item(ns) do Senado Federal.`,
+        'erro'
+      );
+    }
+
+    return { importados, atualizados, semMudancas, falhas };
+  },
+
+  verificarAtualizacoesSenado: async (codigoIds) => {
+    const todos = await db.codigos.toArray();
+    const alvos = todos.filter(
+      (c) =>
+        !!c.senadoUrn &&
+        (!codigoIds || codigoIds.includes(c.id))
+    );
+
+    const resultados: StatusAtualizacaoSenado[] = [];
+    for (const cod of alvos) {
+      try {
+        const meta = await consultarMetadadosNormaSenado(cod.senadoUrn!);
+        const remota = meta.dataAtualizacao;
+        const local = cod.senadoDataAtualizacao;
+        const temAtualizacao =
+          !!remota && (!local || remota !== local);
+
+        resultados.push({
+          codigoId: cod.id,
+          urn: cod.senadoUrn!,
+          sigla: cod.sigla,
+          nome: cod.nome,
+          temAtualizacao,
+          dataAtualizacaoLocal: local,
+          dataAtualizacaoRemota: remota,
+          ultimaSincronizacaoEm: cod.ultimaSincronizacaoEm,
+        });
+      } catch (err) {
+        resultados.push({
+          codigoId: cod.id,
+          urn: cod.senadoUrn!,
+          sigla: cod.sigla,
+          nome: cod.nome,
+          temAtualizacao: false,
+          dataAtualizacaoLocal: cod.senadoDataAtualizacao,
+          ultimaSincronizacaoEm: cod.ultimaSincronizacaoEm,
+          erro: err instanceof Error ? err.message : 'Erro ao consultar Senado.',
+        });
+      }
+    }
+    return resultados;
+  },
+
+  atualizarCodigoDoSenado: async (codigoId, opcoes) => {
+    const codigo = await db.codigos.get(codigoId);
+    if (!codigo || !codigo.senadoUrn) {
+      return { atualizado: false };
+    }
+
+    const artigosAntigos = await db.artigos
+      .where('[codigoId+ordem]')
+      .between([codigoId, 0], [codigoId, Infinity])
+      .toArray();
+
+    const baixado = await baixarNormaDoSenado(codigo.senadoUrn);
+    const agora = Date.now();
+    const mesmaData =
+      (baixado.metadados.dataAtualizacao || undefined) ===
+      (codigo.senadoDataAtualizacao || undefined);
+    const mesmoHash = baixado.hashConteudo === codigo.senadoHashConteudo;
+
+    if (mesmaData && mesmoHash) {
+      const patchSemMudanca: Partial<Codigo> = { ultimaSincronizacaoEm: agora };
+      if (!codigo.historicoAlteracoesSenado) {
+        const histInicial = construirHistoricoInicialSenado({
+          artigos: artigosAntigos,
+          alteracoesApi: baixado.metadados.alteracoesLegislativas,
+          detectadoEm: agora,
+        });
+        if (histInicial.length > 0) {
+          patchSemMudanca.historicoAlteracoesSenado = histInicial;
+        }
+      }
+      await db.codigos.update(codigoId, patchSemMudanca);
+      if (!opcoes?.silencioso) {
+        get().mostrarToast(`${codigo.sigla} já está na versão mais recente do Senado Federal.`, 'info');
+      }
+      return { atualizado: false, semMudancas: true };
+    }
+
+    await db.codigos.update(codigoId, {
+      textoBrutoOriginal: baixado.textoLimpo,
+      senadoUrl: baixado.metadados.urlDocumento,
+      senadoDataAtualizacao: baixado.metadados.dataAtualizacao || codigo.senadoDataAtualizacao,
+      senadoHashConteudo: baixado.hashConteudo,
+      ultimaSincronizacaoEm: agora,
+      fonteArquivo: 'Senado Federal (Portal Normas)',
+      origem: 'senado_federal',
+    });
+
+    const resultado = await get().reprocessarCodigo(codigoId);
+    const artigosNovos = await db.artigos
+      .where('[codigoId+ordem]')
+      .between([codigoId, 0], [codigoId, Infinity])
+      .toArray();
+
+    const { historico, resumoUltimaAtualizacao } = computarDiffArtigosSenado({
+      artigosAntigos,
+      artigosNovos,
+      alteracoesApi: baixado.metadados.alteracoesLegislativas,
+      historicoAnterior: codigo.historicoAlteracoesSenado,
+      detectadoEm: agora,
+    });
+
+    await db.codigos.update(codigoId, {
+      historicoAlteracoesSenado: historico,
+      ...(resumoUltimaAtualizacao ? { resumoUltimaAtualizacao } : {}),
+    });
+
+    if (!opcoes?.silencioso && resultado) {
+      const partesMudancas: string[] = [];
+      if (resumoUltimaAtualizacao?.adicionados) {
+        partesMudancas.push(`${resumoUltimaAtualizacao.adicionados} adição(ões)`);
+      }
+      if (resumoUltimaAtualizacao?.revogados) {
+        partesMudancas.push(`${resumoUltimaAtualizacao.revogados} revogação(ões)`);
+      }
+      if (resumoUltimaAtualizacao?.alterados) {
+        partesMudancas.push(`${resumoUltimaAtualizacao.alterados} alteração(ões)`);
+      }
+      const suf =
+        partesMudancas.length > 0
+          ? ` — ${partesMudancas.join(', ')}`
+          : '';
+      get().mostrarToast(
+        `${codigo.sigla} atualizado pelo Senado Federal${suf}.`,
+        'sucesso'
+      );
+    }
+    return {
+      atualizado: true,
+      resultado,
+      resumoMudancas: resumoUltimaAtualizacao,
+    };
+  },
+
+  executarSincronizacaoAutomaticaSenado: async (opcoes) => {
+    if (get().sincronizandoSenadoAuto) return null;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return null;
+    }
+
+    const prefs = get().configuracao.preferencias;
+    if (!opcoes?.forcar && prefs.atualizacaoAutomaticaSenado === false) {
+      return null;
+    }
+
+    const agora = Date.now();
+    const ultima = prefs.ultimaVerificacaoSenadoEm || 0;
+    if (!opcoes?.forcar && ultima > 0 && agora - ultima < INTERVALO_SYNC_AUTOMATICA_MS) {
+      return null;
+    }
+
+    const codigosSenado = (await db.codigos.toArray()).filter((c) => !!c.senadoUrn);
+    if (codigosSenado.length === 0) {
+      await get().atualizarPreferencias({ ultimaVerificacaoSenadoEm: agora });
+      return null;
+    }
+
+    set({ sincronizandoSenadoAuto: true });
+    let codigosAtualizados = 0;
+    let adicionados = 0;
+    let revogados = 0;
+    let alterados = 0;
+    let falhas = 0;
+    const siglasAtualizadas: string[] = [];
+
+    try {
+      const statuses = await get().verificarAtualizacoesSenado(
+        codigosSenado.map((c) => c.id)
+      );
+
+      for (const st of statuses) {
+        if (st.erro) {
+          falhas += 1;
+          continue;
+        }
+        const codLocal = codigosSenado.find((c) => c.id === st.codigoId);
+        const precisaBackfill =
+          !!codLocal &&
+          (!codLocal.historicoAlteracoesSenado || !codLocal.senadoHashConteudo);
+
+        if (st.temAtualizacao || precisaBackfill) {
+          try {
+            const res = await get().atualizarCodigoDoSenado(st.codigoId, {
+              silencioso: true,
+            });
+            if (res.atualizado) {
+              codigosAtualizados += 1;
+              siglasAtualizadas.push(st.sigla);
+              if (res.resumoMudancas) {
+                adicionados += res.resumoMudancas.adicionados;
+                revogados += res.resumoMudancas.revogados;
+                alterados += res.resumoMudancas.alterados;
+              }
+            }
+          } catch {
+            falhas += 1;
+          }
+        }
+      }
+
+      const resumo: ResumoSincAutoSenado = {
+        executadaEm: Date.now(),
+        codigosVerificados: codigosSenado.length,
+        codigosAtualizados,
+        adicionados,
+        revogados,
+        alterados,
+        siglasAtualizadas,
+        falhas,
+      };
+
+      set({ ultimoResumoSincSenado: resumo });
+      await get().atualizarPreferencias({ ultimaVerificacaoSenadoEm: resumo.executadaEm });
+
+      if (codigosAtualizados > 0) {
+        const detalhes: string[] = [];
+        if (adicionados > 0) detalhes.push(`${adicionados} adição(ões)`);
+        if (revogados > 0) detalhes.push(`${revogados} revogação(ões)`);
+        if (alterados > 0) detalhes.push(`${alterados} alteração(ões)`);
+        get().mostrarToast(
+          `Atualização automática do Senado (${siglasAtualizadas.join(', ')})${
+            detalhes.length ? `: ${detalhes.join(' · ')}` : ' concluída'
+          }. Veja os detalhes em Configurações.`,
+          'sucesso'
+        );
+      } else if (!opcoes?.silencioso) {
+        get().mostrarToast(
+          'Todos os códigos do Senado Federal já estão atualizados.',
+          'info'
+        );
+      }
+
+      return resumo;
+    } finally {
+      set({ sincronizandoSenadoAuto: false });
+    }
   },
 
   carregarAmostraDemonstracao: async () => {
@@ -1040,7 +1490,7 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
 
         await db.codigos.update(codigoId, {
           textoBrutoOriginal: textoFonte,
-          hifenizacaoVersao: 2,
+          hifenizacaoVersao: 3,
           totalArtigos: novosArtigos.length,
           atualizadoEm: Date.now(),
         });
@@ -1091,24 +1541,91 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
   reprocessarCodigosLegados: async () => {
     try {
       const codigos = await db.codigos.toArray();
-      const legados = codigos.filter((c) => !c.hifenizacaoVersao || c.hifenizacaoVersao < 2);
+      const legados = codigos.filter((c) => !c.hifenizacaoVersao || c.hifenizacaoVersao < 3);
       if (legados.length === 0) return;
 
       for (const cod of legados) {
-        const arts = await db.artigos.where('codigoId').equals(cod.id).toArray();
-        const precisaReparo = arts.some(
-          (a) =>
-            !a.rawText ||
-            /[\p{L}][-\u2010\u2011\u2013\u2212\u00AD](?:\s+[\p{Ll}]|$)/u.test(a.textoIntegral)
-        );
-        if (precisaReparo) {
+        const versaoAtual = cod.hifenizacaoVersao || 0;
+        const arts = await db.artigos
+          .where('[codigoId+ordem]')
+          .between([cod.id, 0], [cod.id, Infinity])
+          .toArray();
+
+        const precisaReparoHifen =
+          versaoAtual < 2 &&
+          arts.some(
+            (a) =>
+              !a.rawText ||
+              /[\p{L}][-\u2010\u2011\u2013\u2212\u00AD](?:\s+[\p{Ll}]|$)/u.test(a.textoIntegral)
+          );
+
+        if (precisaReparoHifen) {
           await get().reprocessarCodigo(cod.id);
-        } else {
-          await db.codigos.update(cod.id, { hifenizacaoVersao: 2 });
+          continue;
         }
+
+        // Atualiza hierarquia completa de forma não destrutiva sem alterar IDs, grifos ou anotações
+        if (
+          cod.textoBrutoOriginal &&
+          (!cod.tipoDocumento ||
+            cod.tipoDocumento === 'vade_mecum' ||
+            cod.tipoDocumento === 'lei_codigo')
+        ) {
+          const tipoDoc: TipoDocumento = cod.tipoDocumento || 'lei_codigo';
+          const prefsHifen = carregarPreferenciasHifenMapa();
+          const reparseados = parseDocumentoPorTipo(cod.textoBrutoOriginal, cod.id, tipoDoc, {
+            rawTextOriginal: cod.textoBrutoOriginal,
+            opcoesHifen: { preferenciasUsuario: prefsHifen },
+          });
+
+          if (reparseados.length > 0 && arts.length > 0) {
+            const atualizados: Artigo[] = [];
+            if (reparseados.length === arts.length) {
+              for (let idx = 0; idx < arts.length; idx++) {
+                const ant = arts[idx];
+                const novo = reparseados[idx];
+                if (ant.numero !== novo.numero) continue;
+                const hierAntStr = JSON.stringify(ant.hierarquia || {});
+                const hierNovaStr = JSON.stringify(novo.hierarquia || {});
+                const epigrafeMudou =
+                  novo.epigrafe !== ant.epigrafe &&
+                  ant.epigrafe &&
+                  !novo.epigrafe;
+                if (hierAntStr !== hierNovaStr || epigrafeMudou) {
+                  atualizados.push({
+                    ...ant,
+                    hierarquia: { ...novo.hierarquia },
+                    epigrafe: epigrafeMudou ? novo.epigrafe : ant.epigrafe,
+                  });
+                }
+              }
+            } else {
+              const porOrdemENumero = new Map<string, Artigo>();
+              for (const novo of reparseados) {
+                porOrdemENumero.set(`${novo.ordem}:${novo.numero}`, novo);
+              }
+              for (const ant of arts) {
+                const novo = porOrdemENumero.get(`${ant.ordem}:${ant.numero}`);
+                if (!novo) continue;
+                if (JSON.stringify(ant.hierarquia || {}) !== JSON.stringify(novo.hierarquia || {})) {
+                  atualizados.push({
+                    ...ant,
+                    hierarquia: { ...novo.hierarquia },
+                  });
+                }
+              }
+            }
+
+            if (atualizados.length > 0) {
+              await db.artigos.bulkPut(atualizados);
+            }
+          }
+        }
+
+        await db.codigos.update(cod.id, { hifenizacaoVersao: 3 });
       }
     } catch (err) {
-      console.warn('Falha na migração automática de hifenização:', err);
+      console.warn('Falha na migração automática de estrutura/hifenização:', err);
     }
   },
 

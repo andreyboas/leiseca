@@ -2,9 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Anotacao, Artigo, Codigo, CorConfig, Grifo } from '@/src/types/domain';
 
 const registrosPdf = {
-  chamadasText: [] as Array<{ pagina: number; texto: string; x: number; y: number }>,
+  chamadasText: [] as Array<{ pagina: number; texto: string; x: number; y: number; align?: string }>,
   addPageCount: 0,
   linhasDesenhadas: [] as Array<{ pagina: number; x1: number; y1: number; x2: number; y2: number }>,
+  imagensAdicionadas: [] as Array<{
+    pagina: number;
+    formato: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }>,
+  linksAdicionados: [] as Array<{ pagina: number; url?: string; x: number; y: number; w: number; h: number }>,
 };
 
 vi.mock('jspdf', () => {
@@ -20,6 +29,8 @@ vi.mock('jspdf', () => {
       registrosPdf.chamadasText = [];
       registrosPdf.addPageCount = 0;
       registrosPdf.linhasDesenhadas = [];
+      registrosPdf.imagensAdicionadas = [];
+      registrosPdf.linksAdicionados = [];
     }
     setFont() {}
     setFontSize() {}
@@ -28,6 +39,16 @@ vi.mock('jspdf', () => {
     setDrawColor() {}
     setLineWidth() {}
     rect() {}
+    addImage(_data: string, formato: string, x: number, y: number, w: number, h: number) {
+      registrosPdf.imagensAdicionadas.push({
+        pagina: this.paginaAtual,
+        formato,
+        x,
+        y,
+        w,
+        h,
+      });
+    }
     line(x1: number, y1: number, x2: number, y2: number) {
       registrosPdf.linhasDesenhadas.push({
         pagina: this.paginaAtual,
@@ -60,7 +81,17 @@ vi.mock('jspdf', () => {
       if (atual) linhas.push(atual);
       return linhas.length > 0 ? linhas : [''];
     }
-    text(texto: string | string[], x: number, y: number) {
+    link(x: number, y: number, w: number, h: number, opts?: { url?: string }) {
+      registrosPdf.linksAdicionados.push({
+        pagina: this.paginaAtual,
+        x,
+        y,
+        w,
+        h,
+        url: opts?.url,
+      });
+    }
+    text(texto: string | string[], x: number, y: number, opts?: { align?: string }) {
       const linhas = Array.isArray(texto) ? texto : [texto];
       linhas.forEach((ln, idx) => {
         registrosPdf.chamadasText.push({
@@ -68,6 +99,7 @@ vi.mock('jspdf', () => {
           texto: String(ln),
           x,
           y: y + idx * 12,
+          align: opts?.align,
         });
       });
     }
@@ -362,5 +394,154 @@ describe('Exportação em PDF em 2 colunas e preservação de quebras', () => {
     expect(todoTextoPdf).toContain('Observacao do art 3');
     expect(todoTextoPdf).not.toContain('Texto nao marcado deve ficar fora.');
     expect(todoTextoPdf).not.toContain('Artigo completamente sem marcacao alguma.');
+  });
+
+  it('exporta hierarquia completa (Parte, Livro, Título e Capítulo) sem cortes no PDF', () => {
+    const artigos: Artigo[] = [
+      {
+        id: 'art_356',
+        codigoId: 'cod_cc',
+        numero: '356',
+        numeroSort: 356,
+        ordem: 0,
+        hierarquia: {
+          parte: 'Parte Especial',
+          livro: 'Livro I do Direito das Obrigações',
+          titulo: 'Título III Do Adimplemento e Extinção das Obrigações',
+          capitulo: 'Capítulo V Da Dação em Pagamento',
+        },
+        blocos: [
+          {
+            id: 'blk_356',
+            tipo: 'caput',
+            rotulo: 'caput',
+            nivel: 0,
+            texto: 'O credor pode consentir em receber prestação diversa da que lhe é devida.',
+          },
+        ],
+        textoIntegral: 'O credor pode consentir em receber prestação diversa da que lhe é devida.',
+        favorito: false,
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    const grifos: Grifo[] = [
+      {
+        id: 'grf_356',
+        codigoId: 'cod_cc',
+        artigoId: 'art_356',
+        blocoId: 'blk_356',
+        corId: 'amarelo',
+        inicio: 0,
+        fim: 34,
+        trecho: 'O credor pode consentir em receber',
+        contextoAntes: '',
+        contextoDepois: '',
+        criadoEm: Date.now(),
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    for (const agrupamento of ['ordem_codigo', 'por_cor'] as const) {
+      const dados = prepararDadosExportacao(
+        { ...CODIGO_TESTE, id: 'cod_cc', nome: 'Código Civil', sigla: 'CC' },
+        artigos,
+        grifos,
+        [],
+        CORES_TESTE,
+        {
+          codigoId: 'cod_cc',
+          escopo: 'somente_marcados',
+          somenteTrechosGrifados: true,
+          incluirTextoIntegral: false,
+          incluirArtigosSemMarcacoes: false,
+          agrupamento,
+          formato: 'pdf',
+        }
+      );
+
+      gerarPdfEsquematizado(dados);
+      const todoTextoPdf = registrosPdf.chamadasText
+        .map((c) => c.texto)
+        .join(' ')
+        .replace(/\s+/g, ' ');
+
+      expect(todoTextoPdf).toContain('Parte Especial');
+      expect(todoTextoPdf).toContain('Livro I do Direito das Obrigações');
+      expect(todoTextoPdf).toContain('Título III Do Adimplemento e Extinção das Obrigações');
+      expect(todoTextoPdf).toContain('Capítulo V Da Dação em Pagamento');
+    }
+  });
+
+  it('insere a imagem de cabeçalho no topo do PDF justificada à esquerda', () => {
+    const artigos: Artigo[] = [
+      {
+        id: 'art_1',
+        codigoId: 'cod_cf',
+        numero: '1º',
+        numeroSort: 1,
+        ordem: 0,
+        hierarquia: { titulo: 'Título I' },
+        blocos: [
+          {
+            id: 'blk_1',
+            tipo: 'caput',
+            rotulo: 'caput',
+            nivel: 0,
+            texto: 'A República Federativa do Brasil constitui-se em Estado Democrático de Direito.',
+          },
+        ],
+        textoIntegral: 'A República Federativa do Brasil constitui-se em Estado Democrático de Direito.',
+        favorito: false,
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    const dados = prepararDadosExportacao(
+      CODIGO_TESTE,
+      artigos,
+      [],
+      [],
+      CORES_TESTE,
+      {
+        codigoId: 'cod_cf',
+        escopo: 'codigo_inteiro',
+        somenteTrechosGrifados: false,
+        incluirTextoIntegral: true,
+        incluirArtigosSemMarcacoes: true,
+        agrupamento: 'ordem_codigo',
+        formato: 'pdf',
+      }
+    );
+
+    gerarPdfEsquematizado(dados, {
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      larguraPx: 1610,
+      alturaPx: 209,
+    });
+
+    expect(registrosPdf.imagensAdicionadas).toHaveLength(1);
+    const img = registrosPdf.imagensAdicionadas[0];
+    expect(img.pagina).toBe(1);
+    expect(img.x).toBe(34);
+    expect(img.y).toBe(26);
+    expect(img.w).toBe(175);
+    expect(img.w / img.h).toBeCloseTo(1610 / 209, 1);
+
+    const linkTexto = registrosPdf.chamadasText.find((c) => c.texto === 'estudandoleiseca.com.br');
+    expect(linkTexto).toBeDefined();
+    expect(linkTexto!.align).toBe('right');
+    expect(linkTexto!.x).toBeCloseTo(595.28 - 34, 1);
+    expect(registrosPdf.linksAdicionados[0]?.url).toBe('https://estudandoleiseca.com.br');
+
+    const subtituloCaderno = registrosPdf.chamadasText.find((c) =>
+      c.texto.includes('CADERNO ESQUEMATIZADO')
+    );
+    expect(subtituloCaderno).toBeDefined();
+    expect(subtituloCaderno!.y - (img.y + img.h)).toBeGreaterThanOrEqual(24);
+
+    const titulo = registrosPdf.chamadasText.find((c) => c.texto.includes('Constituição Federal'));
+    expect(titulo).toBeDefined();
+    expect(titulo!.y).toBeGreaterThan(subtituloCaderno!.y);
   });
 });

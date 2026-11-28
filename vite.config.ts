@@ -6,10 +6,33 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const hmrDesativado =
+    process.env.DISABLE_HMR === 'true' || Boolean(process.env.APPLET_ID);
+
   return {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'disable-hmr-client-ws-when-off',
+        apply: 'serve' as const,
+        transform(code: string, id: string) {
+          if (!hmrDesativado || !id.replace(/\\/g, '/').endsWith('/vite/dist/client/client.mjs')) {
+            return undefined;
+          }
+          const inicio = code.indexOf('const transport = normalizeModuleRunnerTransport(');
+          const fim = inicio !== -1 ? code.indexOf('let willUnload = false;', inicio) : -1;
+          if (inicio !== -1 && fim !== -1) {
+            const noOpTransport =
+              'const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });\n';
+            return {
+              code: code.slice(0, inicio) + noOpTransport + code.slice(fim),
+              map: null,
+            };
+          }
+          return undefined;
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'favicon-32x32.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
@@ -79,7 +102,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: !hmrDesativado,
           type: 'module',
         },
       }),
@@ -111,8 +134,9 @@ export default defineConfig(() => {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      hmr: !hmrDesativado,
+      ...(hmrDesativado ? { ws: false as const } : {}),
+      watch: hmrDesativado ? null : {},
     },
   };
 });

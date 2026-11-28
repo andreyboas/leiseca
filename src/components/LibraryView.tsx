@@ -13,6 +13,7 @@ import {
   List,
   MoveRight,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -22,6 +23,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BrandLogo } from '@/src/components/BrandLogo';
 import { db } from '@/src/db/database';
+import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { Artigo, Codigo, Pasta } from '@/src/types/domain';
 import {
@@ -42,10 +44,13 @@ interface LibraryViewProps {
   onAbrirUpload: () => void;
 }
 
-export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
+export const LibraryView: React.FC<LibraryViewProps> = ({
+  onAbrirUpload,
+}) => {
   const {
     abrirArtigoNoLeitor,
     excluirCodigo,
+    atualizarCodigoDoSenado,
     carregarAmostraDemonstracao,
     criarColecao,
     excluirColecao,
@@ -82,6 +87,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
   const [confirmandoExclusaoId, setConfirmandoExclusaoId] = useState<string | null>(null);
   const [confirmandoExclusaoPastaId, setConfirmandoExclusaoPastaId] = useState<string | null>(null);
   const [movendoCodigoId, setMovendoCodigoId] = useState<string | null>(null);
+  const [atualizandoSenadoId, setAtualizandoSenadoId] = useState<string | null>(null);
   const [dropAlvoId, setDropAlvoId] = useState<string | null>(null);
 
   const [novaColecaoNome, setNovaColecaoNome] = useState('');
@@ -344,7 +350,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
                 ) : (
                   <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                 )}
-                <span className="truncate">{pasta.nome}</span>
+                <span className="break-words leading-snug text-left">{pasta.nome}</span>
               </button>
             </div>
 
@@ -401,17 +407,24 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
           <button
             type="button"
             onClick={() => void abrirArtigoNoLeitor(cod.id)}
-            className="mt-1.5 text-left text-base font-semibold text-[var(--text-primary)] line-clamp-2 hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
+            className="mt-1.5 text-left text-base font-semibold text-[var(--text-primary)] break-words leading-snug hover:text-[var(--accent-primary)] transition-colors cursor-pointer"
           >
             {cod.nome}
           </button>
           {caminhoPasta && (
             <p className="mt-1 truncate text-xs text-[var(--text-muted)]">{caminhoPasta}</p>
           )}
-          {cod.fonteArquivo && (
+          {cod.senadoUrn ? (
             <p className="mt-1 truncate text-xs text-[var(--text-muted)]">
-              {cod.fonteArquivo} · {formatarDataBR(cod.criadoEm)}
+              Senado Federal · sincronizado em{' '}
+              {formatarDataBR(cod.ultimaSincronizacaoEm || cod.atualizadoEm)}
             </p>
+          ) : (
+            cod.fonteArquivo && (
+              <p className="mt-1 truncate text-xs text-[var(--text-muted)]">
+                {cod.fonteArquivo} · {formatarDataBR(cod.criadoEm)}
+              </p>
+            )
           )}
         </div>
 
@@ -488,6 +501,28 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
           </div>
 
           <div className="flex items-center gap-1">
+            {cod.senadoUrn && (
+              <button
+                type="button"
+                disabled={atualizandoSenadoId === cod.id}
+                onClick={async () => {
+                  setAtualizandoSenadoId(cod.id);
+                  try {
+                    await atualizarCodigoDoSenado(cod.id);
+                  } finally {
+                    setAtualizandoSenadoId(null);
+                  }
+                }}
+                title="Verificar e atualizar diretamente do Senado Federal"
+                aria-label={`Atualizar ${cod.nome} do Senado Federal`}
+                className="min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded-lg p-1.5 text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${atualizandoSenadoId === cod.id ? 'animate-spin' : ''}`}
+                />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setMovendoCodigoId(movendo ? null : cod.id)}
@@ -582,31 +617,46 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
               </p>
             ) : (
               <>
-                <div className="touch-scroll max-h-64 overflow-y-auto divide-y divide-[var(--border-hairline)] rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-                  {artigosFiltradosDoc.map((art) => (
-                    <button
-                      key={art.id}
-                      type="button"
-                      onClick={() => void abrirArtigoNoLeitor(cod.id, art.id)}
-                      className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <span className="font-mono-tabular font-semibold text-[var(--text-primary)]">
-                          {formatarRotuloUnidade(art, { curto: true })}
-                        </span>
-                        {art.epigrafe && art.tipoUnidade !== 'secao' ? (
-                          <span className="ml-1.5 text-[var(--text-secondary)]">
-                            · {art.epigrafe}
-                          </span>
-                        ) : (
-                          <p className="truncate text-[0.72rem] text-[var(--text-muted)]">
-                            {art.textoIntegral}
-                          </p>
+                <div className="touch-scroll max-h-72 overflow-y-auto divide-y divide-[var(--border-hairline)] rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+                  {artigosFiltradosDoc.map((art, idxArt) => {
+                    const hierAtual = formatarHierarquiaResumo(art.hierarquia);
+                    const hierAnterior =
+                      idxArt > 0
+                        ? formatarHierarquiaResumo(artigosFiltradosDoc[idxArt - 1].hierarquia)
+                        : '';
+                    const mostrarCabecalhoHier = !!hierAtual && hierAtual !== hierAnterior;
+
+                    return (
+                      <React.Fragment key={art.id}>
+                        {mostrarCabecalhoHier && (
+                          <div className="bg-[var(--bg-canvas)] px-3 py-1.5 text-[0.72rem] font-semibold leading-snug break-words text-[var(--text-secondary)]">
+                            {hierAtual}
+                          </div>
                         )}
-                      </div>
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                    </button>
-                  ))}
+                        <button
+                          type="button"
+                          onClick={() => void abrirArtigoNoLeitor(cod.id, art.id)}
+                          className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="font-mono-tabular font-semibold text-[var(--text-primary)]">
+                              {formatarRotuloUnidade(art, { curto: true })}
+                            </span>
+                            {art.epigrafe && art.tipoUnidade !== 'secao' ? (
+                              <span className="ml-1.5 break-words text-[var(--text-secondary)]">
+                                · {art.epigrafe}
+                              </span>
+                            ) : (
+                              <p className="line-clamp-2 text-[0.72rem] text-[var(--text-muted)]">
+                                {art.textoIntegral}
+                              </p>
+                            )}
+                          </div>
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
                 </div>
 
                 {!filtroArtigoCard.trim() &&
@@ -644,6 +694,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+
           <button
             type="button"
             onClick={carregarAmostraDemonstracao}
@@ -844,7 +895,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
                             >
                               <Folder className="h-5 w-5 shrink-0 text-[var(--accent-primary)]" />
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                                <p className="break-words leading-snug text-sm font-semibold text-[var(--text-primary)]">
                                   {pasta.nome}
                                 </p>
                                 {caminho && (
@@ -885,6 +936,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
                           const caminho = cod?.pastaId
                             ? obterCaminhoPasta(mapaPastas, cod.pastaId)
                             : '';
+                          const hier = formatarHierarquiaResumo(art.hierarquia);
                           return (
                             <button
                               key={art.id}
@@ -893,6 +945,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
                               className="flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
                             >
                               <div className="min-w-0 flex-1 space-y-1">
+                                {hier && (
+                                  <p className="text-[0.72rem] font-medium leading-snug break-words text-[var(--text-muted)]">
+                                    {hier}
+                                  </p>
+                                )}
                                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                   <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-tabular font-semibold text-[var(--text-primary)]">
                                     {cod?.sigla || 'Doc'}
@@ -901,12 +958,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
                                     {formatarRotuloUnidade(art, { curto: true })}
                                   </span>
                                   {art.epigrafe && art.tipoUnidade !== 'secao' && (
-                                    <span className="font-medium text-[var(--text-secondary)]">
+                                    <span className="font-medium break-words text-[var(--text-secondary)]">
                                       · {art.epigrafe}
                                     </span>
                                   )}
                                   {caminho && (
-                                    <span className="truncate text-[0.72rem] text-[var(--text-muted)]">
+                                    <span className="break-words text-[0.72rem] text-[var(--text-muted)]">
                                       ({caminho})
                                     </span>
                                   )}
@@ -1095,7 +1152,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onAbrirUpload }) => {
                             >
                               <Folder className="h-5 w-5 shrink-0 text-[var(--accent-primary)]" />
                               <div className="min-w-0">
-                                <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                                <p className="break-words leading-snug text-sm font-semibold text-[var(--text-primary)]">
                                   {pasta.nome}
                                 </p>
                                 <p className="text-xs font-mono-tabular text-[var(--text-muted)]">

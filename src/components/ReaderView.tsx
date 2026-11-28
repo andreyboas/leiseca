@@ -29,8 +29,13 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { BookLoader } from '@/src/components/BookLoader';
 import { db } from '@/src/db/database';
-import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
+import { formatarHierarquiaResumo, obterNiveisHierarquia } from '@/src/parser/legalParser';
+import {
+  extrairEventosLegislativosDoArtigo,
+  normalizarNumeroArtigoParaComparacao,
+} from '@/src/services/senadoDiff';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type {
   Anotacao,
@@ -39,6 +44,7 @@ import type {
   Grifo,
   Pasta,
   Progresso,
+  RegistroAlteracaoSenado,
   StatusEstudo,
 } from '@/src/types/domain';
 import {
@@ -267,6 +273,19 @@ export const ReaderView: React.FC = () => {
     return map;
   }, [progressosCodigo]);
 
+  const mapaAlteracoesPorArtigoNorm = useMemo(() => {
+    const map = new Map<string, RegistroAlteracaoSenado[]>();
+    const lista = codigoAtivo?.historicoAlteracoesSenado || [];
+    for (const reg of lista) {
+      const chave = normalizarNumeroArtigoParaComparacao(reg.artigoNumero);
+      if (!chave) continue;
+      const arr = map.get(chave) || [];
+      arr.push(reg);
+      map.set(chave, arr);
+    }
+    return map;
+  }, [codigoAtivo?.historicoAlteracoesSenado]);
+
   const indiceAtivo = useMemo(() => {
     if (artigos.length === 0) return -1;
     const idx = artigos.findIndex((a) => a.id === artigoAtivoId);
@@ -280,6 +299,7 @@ export const ReaderView: React.FC = () => {
   const [filtroArvore, setFiltroArvore] = useState<'todos' | 'favoritos' | 'revisar'>('todos');
   const [pastasExpandidas, setPastasExpandidas] = useState<Record<string, boolean>>({});
   const [gruposColapsados, setGruposColapsados] = useState<Record<string, boolean>>({});
+  const [eventosExpandidosArtigos, setEventosExpandidosArtigos] = useState<Record<string, boolean>>({});
   const [irParaNumero, setIrParaNumero] = useState('');
   const [popoverTipografia, setPopoverTipografia] = useState(false);
   const [popoverColecao, setPopoverColecao] = useState(false);
@@ -1008,9 +1028,9 @@ export const ReaderView: React.FC = () => {
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/60'
                 }`}
               >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                  <span className="truncate">{doc.nome}</span>
+                <span className="flex items-start gap-1.5 min-w-0 text-left">
+                  <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                  <span className="break-words leading-snug">{doc.nome}</span>
                 </span>
                 <span className="font-mono-tabular text-[0.72rem] text-[var(--text-muted)] shrink-0">
                   {doc.totalArtigos}
@@ -1024,9 +1044,9 @@ export const ReaderView: React.FC = () => {
                   className="space-y-1 border-l border-[var(--border-hairline)] ml-3 pl-2 py-1"
                 >
                   {!artigosProntos ? (
-                    <p className="px-2 py-2 text-xs text-[var(--text-muted)]">
-                      Carregando itens...
-                    </p>
+                    <div className="flex justify-center px-2 py-4">
+                      <BookLoader size="xs" mostrarTexto texto="Carregando itens…" />
+                    </div>
                   ) : gruposArvore.length === 0 ? (
                     <p className="px-2 py-2 text-xs text-[var(--text-muted)]">
                       Nenhum item encontrado neste documento.
@@ -1052,7 +1072,7 @@ export const ReaderView: React.FC = () => {
                               ) : (
                                 <ChevronDown className="mt-0.5 h-3 w-3 shrink-0" />
                               )}
-                              <span className="line-clamp-2">{grupo.titulo}</span>
+                              <span className="break-words leading-snug">{grupo.titulo}</span>
                             </span>
                             <span className="font-mono-tabular text-[0.72rem] shrink-0">
                               {grupo.artigos.length}
@@ -1083,7 +1103,7 @@ export const ReaderView: React.FC = () => {
                                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/60'
                                     }`}
                                   >
-                                    <span className="truncate font-mono-tabular">
+                                    <span className="break-words leading-snug font-mono-tabular">
                                       {formatarRotuloUnidade(art, { curto: true })}
                                       {art.tipoUnidade !== 'secao' && art.epigrafe
                                         ? ` · ${art.epigrafe}`
@@ -1147,7 +1167,7 @@ export const ReaderView: React.FC = () => {
         }`}
       >
         {hier && (
-          <p className="mb-2 text-xs font-medium tracking-wide text-[var(--text-muted)]">
+          <p className="mb-2 text-xs font-medium tracking-wide leading-relaxed break-words text-[var(--text-muted)]">
             {hier}
           </p>
         )}
@@ -1232,6 +1252,77 @@ export const ReaderView: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {(() => {
+          const chaveNum = normalizarNumeroArtigoParaComparacao(art.numero);
+          const doSenado = chaveNum ? mapaAlteracoesPorArtigoNorm.get(chaveNum) || [] : [];
+          const eventosArt =
+            doSenado.length > 0
+              ? doSenado
+              : art.tipoUnidade === 'artigo' || !art.tipoUnidade
+              ? extrairEventosLegislativosDoArtigo(art)
+              : [];
+          if (eventosArt.length === 0) return null;
+
+          const expandido = !!eventosExpandidosArtigos[art.id];
+          const visiveis = expandido ? eventosArt : eventosArt.slice(0, 2);
+
+          return (
+            <div className="mb-4 flex flex-wrap items-center gap-1.5 text-[11px]">
+              {visiveis.map((ev) => {
+                const estilo =
+                  ev.tipo === 'adicionado'
+                    ? 'border-emerald-300/70 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/35 dark:text-emerald-300'
+                    : ev.tipo === 'revogado'
+                    ? 'border-rose-300/70 bg-rose-50 text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/35 dark:text-rose-300'
+                    : 'border-amber-300/70 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-300';
+                const acao =
+                  ev.tipo === 'adicionado'
+                    ? 'Adicionado'
+                    : ev.tipo === 'revogado'
+                    ? 'Revogado'
+                    : 'Alterado';
+
+                return (
+                  <span
+                    key={ev.id}
+                    title={ev.nota || ev.resumo || ev.dispositivo}
+                    className={`inline-flex flex-wrap items-center gap-1 rounded-md border px-2 py-0.5 leading-snug ${estilo}`}
+                  >
+                    <strong className="font-semibold">{acao}</strong>
+                    {ev.dispositivo && ev.dispositivo !== `Art. ${art.numero}` && (
+                      <span>({ev.dispositivo})</span>
+                    )}
+                    {ev.dataEvento && (
+                      <span className="font-mono-tabular">em {ev.dataEvento}</span>
+                    )}
+                    {ev.normaAlteradora && (
+                      <span className="opacity-90">· {ev.normaAlteradora}</span>
+                    )}
+                  </span>
+                );
+              })}
+
+              {eventosArt.length > 2 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEventosExpandidosArtigos((prev) => ({
+                      ...prev,
+                      [art.id]: !expandido,
+                    }));
+                  }}
+                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                >
+                  {expandido
+                    ? 'Ocultar histórico'
+                    : `+${eventosArt.length - 2} alteração(ões)`}
+                </button>
+              )}
+            </div>
+          );
+        })()}
 
         <div
           onMouseUp={processarSelecaoTexto}
@@ -1560,31 +1651,29 @@ export const ReaderView: React.FC = () => {
             </div>
           </div>
 
-          {/* Breadcrumb de localização + navegação rápida (rolagem horizontal interna no celular) */}
-          <div className="print-hidden flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 sm:px-4 py-1.5 text-xs text-[var(--text-muted)]">
+          {/* Breadcrumb de localização completo + navegação rápida */}
+          <div className="print-hidden flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 sm:px-4 py-1.5 text-xs text-[var(--text-muted)]">
             <nav
               aria-label="Localização do documento"
-              className="no-scrollbar flex flex-1 items-center gap-1.5 min-w-0 overflow-x-auto whitespace-nowrap"
+              className="flex flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0 leading-snug"
             >
               {caminhoPastasAtivo.map((p) => (
                 <React.Fragment key={p.id}>
-                  <span className="shrink-0 max-w-[140px] truncate">{p.nome}</span>
+                  <span className="break-words">{p.nome}</span>
                   <span className="shrink-0" aria-hidden="true">›</span>
                 </React.Fragment>
               ))}
-              <span className="shrink-0 font-medium text-[var(--text-secondary)] max-w-[180px] sm:max-w-[240px] truncate">
+              <span className="font-medium text-[var(--text-secondary)] break-words">
                 {codigoAtivo.nome}
               </span>
               {artigoAtivo && (
                 <>
-                  {artigoAtivo.hierarquia.titulo && (
-                    <>
-                      <span className="hidden sm:inline shrink-0" aria-hidden="true">›</span>
-                      <span className="hidden sm:inline shrink-0 truncate max-w-[180px]">
-                        {artigoAtivo.hierarquia.titulo}
-                      </span>
-                    </>
-                  )}
+                  {obterNiveisHierarquia(artigoAtivo.hierarquia).map((nivel, idxNivel) => (
+                    <React.Fragment key={`${idxNivel}-${nivel}`}>
+                      <span className="shrink-0" aria-hidden="true">›</span>
+                      <span className="break-words">{nivel}</span>
+                    </React.Fragment>
+                  ))}
                   <span className="shrink-0" aria-hidden="true">›</span>
                   <span className="shrink-0 font-mono-tabular font-semibold text-[var(--text-primary)]">
                     {formatarRotuloUnidade(artigoAtivo, { curto: true })}
@@ -1892,9 +1981,9 @@ export const ReaderView: React.FC = () => {
                     </div>
                   </>
                 ) : !artigosProntos ? (
-                  <p className="text-center text-sm text-[var(--text-muted)]">
-                    Carregando documento...
-                  </p>
+                  <div className="flex justify-center py-8">
+                    <BookLoader size="md" mostrarTexto texto="Carregando documento…" />
+                  </div>
                 ) : (
                   <p className="text-center text-sm text-[var(--text-muted)]">
                     Nenhum item estruturado encontrado neste documento.
@@ -1906,9 +1995,9 @@ export const ReaderView: React.FC = () => {
             /* MODO LISTA CONTÍNUA VIRTUALIZADA */
             <div ref={listaScrollRef} className="touch-scroll h-full overflow-y-auto px-3 py-5 sm:px-8">
               {!artigosProntos ? (
-                <p className="py-10 text-center text-sm text-[var(--text-muted)]">
-                  Carregando documento...
-                </p>
+                <div className="flex justify-center py-12">
+                  <BookLoader size="md" mostrarTexto texto="Carregando documento…" />
+                </div>
               ) : artigos.length === 0 ? (
                 <p className="py-10 text-center text-sm text-[var(--text-muted)]">
                   Nenhum item estruturado encontrado neste documento.

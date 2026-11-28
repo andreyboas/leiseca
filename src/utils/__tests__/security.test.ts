@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   escaparCelulaCsvSegura,
-  escaparHtmlAnki,
   extrairTextoDeHtmlSeguro,
   parsearHtmlSeguroParaNos,
   parseJsonSeguro,
@@ -100,14 +99,11 @@ describe('Suíte de Segurança — Validação de Uploads e Traversal', () => {
 });
 
 describe('Suíte de Segurança — Formula Injection, Cores CSS, Senhas e Erros', () => {
-  it('neutraliza gatilhos de fórmula em CSV e escapa HTML no Anki', () => {
+  it('neutraliza gatilhos de fórmula em exportações CSV', () => {
     expect(escaparCelulaCsvSegura("=CMD|'/C calc'!A0")).toBe('"\'=CMD|\'/C calc\'!A0"');
     expect(escaparCelulaCsvSegura('+1+1')).toBe('"\'+1+1"');
     expect(escaparCelulaCsvSegura('-2+3')).toBe('"\'-2+3"');
     expect(escaparCelulaCsvSegura('@SUM(1,2)')).toBe('"\'@SUM(1,2)"');
-    expect(escaparHtmlAnki('<img src=x onerror=alert(1)>')).toBe(
-      '&lt;img src=x onerror=alert(1)&gt;'
-    );
   });
 
   it('valida estritamente cores CSS de marca-texto', () => {

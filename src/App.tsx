@@ -6,26 +6,26 @@ import {
   Download,
   Home,
   Info,
-  Layers,
   Library,
   LogOut,
   Menu,
   MessageSquareText,
+  Network,
   Search,
   Settings,
   X,
 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
-import { TelaCarregando } from '@/src/components/BookLoader';
 import { AuthGateView } from '@/src/components/AuthGateView';
+import { TelaCarregando } from '@/src/components/BookLoader';
 import { BrandLogo } from '@/src/components/BrandLogo';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { caminhoDaPagina, paginaDoCaminho } from '@/src/navigation';
 import { ExportView } from '@/src/components/ExportView';
-import { FlashcardsView } from '@/src/components/FlashcardsView';
 import { GlobalSearchModal } from '@/src/components/GlobalSearchModal';
 import { HomeDashboardView } from '@/src/components/HomeDashboardView';
 import { LibraryView } from '@/src/components/LibraryView';
+import { MindMapsView } from '@/src/components/MindMapsView';
 import { NotesDirectoryView } from '@/src/components/NotesDirectoryView';
 import { OfflineIndicator } from '@/src/components/OfflineIndicator';
 import { PWAInstallButton } from '@/src/components/PWAInstallButton';
@@ -50,7 +50,7 @@ const ITENS_NAVEGACAO: NavItem[] = [
   { id: 'leitor', rotulo: 'Leitor', icone: BookOpen },
   { id: 'anotacoes', rotulo: 'Anotações', icone: MessageSquareText },
   { id: 'revisao', rotulo: 'Revisão', icone: CalendarClock },
-  { id: 'flashcards', rotulo: 'Flashcards', icone: Layers },
+  { id: 'mapas', rotulo: 'Mapas Mentais', icone: Network },
   { id: 'exportar', rotulo: 'Exportar', icone: Download },
   { id: 'configuracoes', rotulo: 'Configurações', icone: Settings },
 ];
@@ -179,7 +179,7 @@ export default function App() {
 
   const itemAtual = ITENS_NAVEGACAO.find((i) => i.id === pagina);
 
-  if (!inicializado) {
+  if (!authReady || !inicializado) {
     return <TelaCarregando texto="Carregando sua biblioteca…" />;
   }
 
@@ -273,7 +273,7 @@ export default function App() {
                       {nomeUsuario}
                     </p>
                     <p className="truncate text-xs text-[var(--text-muted)]">
-                      {user.email}
+                      {user?.email}
                     </p>
                   </div>
                 </div>
@@ -403,7 +403,7 @@ export default function App() {
                       {nomeUsuario}
                     </p>
                     <p className="truncate text-xs text-[var(--text-muted)]">
-                      {user.email}
+                      {user?.email}
                     </p>
                   </div>
                 </div>
@@ -484,15 +484,19 @@ export default function App() {
         {/* Viewport de Conteúdo */}
         <div ref={conteudoRef} className="touch-scroll flex-1 overflow-y-auto overflow-x-hidden">
           {pagina === 'inicio' && (
-            <HomeDashboardView onAbrirUpload={() => setUploadModalAberto(true)} />
+            <HomeDashboardView
+              onAbrirUpload={() => setUploadModalAberto(true)}
+            />
           )}
           {pagina === 'biblioteca' && (
-            <LibraryView onAbrirUpload={() => setUploadModalAberto(true)} />
+            <LibraryView
+              onAbrirUpload={() => setUploadModalAberto(true)}
+            />
           )}
           {pagina === 'leitor' && <ReaderView />}
           {pagina === 'anotacoes' && <NotesDirectoryView />}
           {pagina === 'revisao' && <SpacedReviewView />}
-          {pagina === 'flashcards' && <FlashcardsView />}
+          {pagina === 'mapas' && <MindMapsView />}
           {pagina === 'exportar' && <ExportView />}
           {pagina === 'configuracoes' && <SettingsView />}
         </div>

@@ -1,6 +1,7 @@
 import { Search, X } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { BookLoader } from '@/src/components/BookLoader';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { Artigo } from '@/src/types/domain';
@@ -155,8 +156,8 @@ export const GlobalSearchModal: React.FC = () => {
               Digite o número do artigo ou qualquer expressão da lei para buscar instantaneamente.
             </div>
           ) : carregando ? (
-            <div className="px-6 py-8 text-center text-sm text-[var(--text-muted)]">
-              Buscando nos códigos importados...
+            <div className="flex justify-center px-6 py-8">
+              <BookLoader size="sm" mostrarTexto texto="Buscando nos códigos importados…" />
             </div>
           ) : resultados.length === 0 ? (
             <div className="px-6 py-10 text-center text-sm text-[var(--text-muted)]">

@@ -1,6 +1,7 @@
 import { Download, FileUp, Upload } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { BookLoader } from '@/src/components/BookLoader';
 import { db, importarBackupCompleto } from '@/src/db/database';
 import {
   type AgrupamentoExportacao,
@@ -11,6 +12,7 @@ import {
   prepararDadosExportacao,
 } from '@/src/export/exporters';
 import { segmentarTextoComGrifos } from '@/src/parser/anchor';
+import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { BackupCompleto } from '@/src/types/domain';
 import { MAX_BACKUP_JSON_BYTES, parseJsonSeguro } from '@/src/utils/security';
@@ -377,10 +379,14 @@ export const ExportView: React.FC = () => {
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              {exportando
-                ? 'Gerando arquivo...'
-                : `Baixar ${formato.toUpperCase()} (${dadosPreparados?.artigosFiltrados.length || 0} art.)`}
+              {exportando ? 'Gerando arquivo…' : `Baixar ${formato.toUpperCase()} (${dadosPreparados?.artigosFiltrados.length || 0} art.)`}
             </button>
+
+            {exportando && (
+              <div className="flex justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-4">
+                <BookLoader size="sm" mostrarTexto texto={`Gerando ${formato.toUpperCase()}…`} />
+              </div>
+            )}
           </div>
 
           {/* Importar / Restaurar Backup JSON */}
@@ -486,8 +492,14 @@ export const ExportView: React.FC = () => {
                     {dadosPreparados.artigosFiltrados.slice(0, 30).map((art) => {
                       const gs = dadosPreparados.grifosPorArtigo.get(art.id) || [];
                       const ns = dadosPreparados.anotacoesPorArtigo.get(art.id) || [];
+                      const hier = formatarHierarquiaResumo(art.hierarquia);
                       return (
                         <div key={art.id} className="space-y-2 border-b border-[var(--border-hairline)] pb-4 last:border-b-0">
+                          {hier && (
+                            <p className="text-[11px] font-medium leading-snug break-words text-[var(--text-muted)]">
+                              {hier}
+                            </p>
+                          )}
                           <h4 className="text-sm font-semibold text-[var(--text-primary)] font-mono-tabular">
                             {formatarRotuloUnidade(art)}
                             {art.epigrafe && art.tipoUnidade !== 'secao' ? ` — ${art.epigrafe}` : ''}

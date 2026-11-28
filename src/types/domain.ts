@@ -79,6 +79,33 @@ export interface PreferenciaHifen {
   atualizadoEm: number;
 }
 
+export type TipoEventoLegislativo = 'adicionado' | 'revogado' | 'alterado';
+
+export interface RegistroAlteracaoSenado {
+  id: string;
+  tipo: TipoEventoLegislativo;
+  artigoNumero: string;
+  dispositivo: string;
+  normaAlteradora?: string;
+  dataEvento?: string;
+  dataPublicacao?: string;
+  operacaoOriginal?: string;
+  nota?: string;
+  resumo?: string;
+  trechoAntes?: string;
+  trechoDepois?: string;
+  origem: 'senado_vides' | 'diff_versao' | 'texto_remissao';
+  detectadoEm: number;
+  novoNaUltimaAtualizacao?: boolean;
+}
+
+export interface ResumoUltimaAtualizacaoSenado {
+  detectadoEm: number;
+  adicionados: number;
+  revogados: number;
+  alterados: number;
+}
+
 export interface Codigo {
   id: string;
   nome: string;
@@ -87,6 +114,14 @@ export interface Codigo {
   tipoDocumento?: TipoDocumento;
   descricao?: string;
   fonteArquivo?: string;
+  origem?: 'arquivo_local' | 'senado_federal';
+  senadoUrn?: string;
+  senadoUrl?: string;
+  senadoDataAtualizacao?: string;
+  senadoHashConteudo?: string;
+  ultimaSincronizacaoEm?: number;
+  historicoAlteracoesSenado?: RegistroAlteracaoSenado[];
+  resumoUltimaAtualizacao?: ResumoUltimaAtualizacaoSenado;
   textoBrutoOriginal?: string;
   hifenizacaoVersao?: number;
   totalArtigos: number;
@@ -200,6 +235,8 @@ export interface PreferenciasLeitura {
   painelNotasAberto?: boolean;
   painelNotasLargura?: number;
   modoFocoTotal?: boolean;
+  atualizacaoAutomaticaSenado?: boolean;
+  ultimaVerificacaoSenadoEm?: number;
 }
 
 export interface RegistroDiarioEstudo {
@@ -246,6 +283,58 @@ export interface ResultadoExtracaoArquivo {
   reunioesHifen?: RegistroHifenizacao[];
 }
 
+export type FormaNoMapaMental = 'retangulo' | 'arredondado' | 'cartao' | 'destaque';
+
+export type CorNoMapaMental =
+  | 'neutro'
+  | 'azul'
+  | 'verde'
+  | 'amarelo'
+  | 'rosa'
+  | 'laranja'
+  | 'roxo';
+
+export type EstiloConexaoMapaMental = 'solida' | 'tracejada';
+
+export interface NoMapaMental {
+  id: string;
+  titulo: string;
+  notas?: string;
+  x: number;
+  y: number;
+  largura?: number;
+  cor: CorNoMapaMental;
+  forma: FormaNoMapaMental;
+  tamanhoTexto?: 'p' | 'm' | 'g';
+  artigoId?: string;
+  codigoId?: string;
+  artigoRotulo?: string;
+}
+
+export interface ConexaoMapaMental {
+  id: string;
+  origemId: string;
+  destinoId: string;
+  rotulo?: string;
+  estilo: EstiloConexaoMapaMental;
+}
+
+export interface MapaMental {
+  id: string;
+  titulo: string;
+  descricao?: string;
+  codigoId?: string;
+  nos: NoMapaMental[];
+  conexoes: ConexaoMapaMental[];
+  viewport?: {
+    x: number;
+    y: number;
+    zoom: number;
+  };
+  criadoEm: number;
+  atualizadoEm: number;
+}
+
 export interface BackupCompleto {
   versaoSchema: number;
   exportadoEm: number;
@@ -258,5 +347,6 @@ export interface BackupCompleto {
   tags: Tag[];
   colecoes: Colecao[];
   progressos: Progresso[];
+  mapasMentais?: MapaMental[];
   configuracao?: ConfiguracaoUsuario;
 }

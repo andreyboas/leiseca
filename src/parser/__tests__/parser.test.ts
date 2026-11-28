@@ -3,6 +3,7 @@ import {
   calcularNumeroSort,
   detectarCodigosNoTexto,
   dividirTextoComRemissoes,
+  formatarHierarquiaResumo,
   limparPaginasPdf,
   normalizarQuebrasDeLinha,
   parseCodigoTexto,
@@ -234,6 +235,51 @@ a) quando houver dolo;
     expect(blocoEditado.texto.slice(reancorados[0].inicio, reancorados[0].fim)).toBe(
       'Todo o poder emana do povo'
     );
+  });
+
+  it('preserva títulos hierárquicos completos em múltiplas linhas ou sem hífen (Parte, Livro, Título, Capítulo)', () => {
+    const textoMultilinha = `
+PARTE ESPECIAL
+LIVRO I
+DO DIREITO DAS OBRIGAÇÕES
+TÍTULO III
+Do Adimplemento e
+Extinção das Obrigações
+CAPÍTULO V
+Da Dação em
+Pagamento
+Da dação em pagamento
+Art. 356. O credor pode consentir em receber prestação diversa da que lhe é devida.
+    `;
+    const artsMulti = parseCodigoTexto(textoMultilinha, 'cc_multi');
+    expect(artsMulti).toHaveLength(1);
+    expect(artsMulti[0].hierarquia.parte).toBe('PARTE ESPECIAL');
+    expect(artsMulti[0].hierarquia.livro).toBe('LIVRO I — DO DIREITO DAS OBRIGAÇÕES');
+    expect(artsMulti[0].hierarquia.titulo).toBe('TÍTULO III — Do Adimplemento e Extinção das Obrigações');
+    expect(artsMulti[0].hierarquia.capitulo).toBe('CAPÍTULO V — Da Dação em Pagamento');
+    expect(artsMulti[0].epigrafe).toBe('Da dação em pagamento');
+    expect(formatarHierarquiaResumo(artsMulti[0].hierarquia)).toBe(
+      'PARTE ESPECIAL › LIVRO I — DO DIREITO DAS OBRIGAÇÕES › TÍTULO III — Do Adimplemento e Extinção das Obrigações › CAPÍTULO V — Da Dação em Pagamento'
+    );
+
+    const textoSemHifen = `
+Parte Especial
+Livro I do Direito das Obrigações
+Título III Do Adimplemento e
+Extinção das Obrigações
+Capítulo V Da Dação em
+Pagamento
+Art. 356. O credor pode consentir em receber prestação diversa da que lhe é devida.
+Parágrafo único. Parte do princípio de que Título III estabelece normas gerais.
+    `;
+    const artsSemHifen = parseCodigoTexto(textoSemHifen, 'cc_sem_hifen');
+    expect(artsSemHifen).toHaveLength(1);
+    expect(artsSemHifen[0].hierarquia.parte).toBe('Parte Especial');
+    expect(artsSemHifen[0].hierarquia.livro).toBe('Livro I do Direito das Obrigações');
+    expect(artsSemHifen[0].hierarquia.titulo).toBe(
+      'Título III Do Adimplemento e Extinção das Obrigações'
+    );
+    expect(artsSemHifen[0].hierarquia.capitulo).toBe('Capítulo V Da Dação em Pagamento');
   });
 });
 

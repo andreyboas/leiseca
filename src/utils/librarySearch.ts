@@ -100,6 +100,15 @@ export function pontuarArtigoParaBusca(art: Artigo, consulta: string): number | 
     return 3;
   }
 
+  const h = art.hierarquia;
+  const hierarquiaStr = [h.parte, h.livro, h.titulo, h.capitulo, h.secao, h.subsecao]
+    .filter(Boolean)
+    .join(' ');
+  const hierarquiaNorm = hierarquiaStr ? normalizarTextoBusca(hierarquiaStr) : '';
+  if (hierarquiaNorm && hierarquiaNorm.includes(termoNorm)) {
+    return 3.5;
+  }
+
   const textoNorm = normalizarTextoBusca(art.textoIntegral);
   if (textoNorm.includes(termoNorm)) {
     return 4;

@@ -6,16 +6,16 @@ import {
   Eye,
   EyeOff,
   Highlighter,
-  Layers,
-  Loader2,
   Lock,
   Mail,
   MailCheck,
+  Network,
   RefreshCw,
   ShieldCheck,
   User as UserIcon,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { BookLoader } from '@/src/components/BookLoader';
 import { BrandLogo } from '@/src/components/BrandLogo';
 import { SiteFooter } from '@/src/components/SiteFooter';
 import { useAuth } from '@/src/contexts/AuthContext';
@@ -285,13 +285,13 @@ export const AuthGateView: React.FC = () => {
             </div>
 
             <div className="flex items-start gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-              <Layers className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+              <Network className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
               <div>
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Revisão espaçada e flashcards
+                  Revisão espaçada e mapas mentais
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                  Memorize prazos, exceções e jurisprudência no ritmo ideal de retenção.
+                  Memorize prazos, exceções e jurisprudência com revisão programada e esquemas visuais.
                 </p>
               </div>
             </div>
@@ -364,7 +364,7 @@ export const AuthGateView: React.FC = () => {
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-60 cursor-pointer"
                   >
                     {verificandoAgora ? (
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <BookLoader size="xs" texto="Verificando…" />
                     ) : (
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                     )}
@@ -471,7 +471,7 @@ export const AuthGateView: React.FC = () => {
                     disabled={carregando}
                     className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-60 cursor-pointer"
                   >
-                    {carregando && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                    {carregando && <BookLoader size="xs" texto="Enviando…" />}
                     <span>Enviar link de recuperação</span>
                   </button>
                 </form>
@@ -522,7 +522,7 @@ export const AuthGateView: React.FC = () => {
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-60 cursor-pointer"
                 >
                   {carregandoGoogle ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <BookLoader size="xs" texto="Conectando…" />
                   ) : (
                     <GoogleIcon />
                   )}
@@ -641,7 +641,7 @@ export const AuthGateView: React.FC = () => {
                       disabled={carregando || carregandoGoogle}
                       className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-60 cursor-pointer"
                     >
-                      {carregando && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                      {carregando && <BookLoader size="xs" texto="Entrando…" />}
                       <span>Entrar na plataforma</span>
                     </button>
                   </form>
@@ -792,7 +792,7 @@ export const AuthGateView: React.FC = () => {
                       disabled={carregando || carregandoGoogle}
                       className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-60 cursor-pointer"
                     >
-                      {carregando && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                      {carregando && <BookLoader size="xs" texto="Criando conta…" />}
                       <span>Criar conta e verificar e-mail</span>
                     </button>
                   </form>

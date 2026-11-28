@@ -11,8 +11,6 @@ import type {
   Grifo,
 } from '@/src/types/domain';
 import {
-  escaparCelulaCsvSegura,
-  escaparHtmlAnki,
   extrairTextoDeHtmlSeguro,
   sanitizarNomeArquivo,
 } from '@/src/utils/security';
@@ -158,7 +156,8 @@ export async function executarExportacao(dados: DadosExportacaoPreparados): Prom
   }
 
   if (opcoes.formato === 'pdf') {
-    const blob = gerarPdfEsquematizado(dados);
+    const imagemCabecalho = await carregarImagemCabecalhoPdf();
+    const blob = gerarPdfEsquematizado(dados, imagemCabecalho);
     baixarBlob(blob, `leiseca_${slug}_${dataStr}.pdf`);
   }
 }
@@ -207,6 +206,8 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
       linhas.push(`## ${cor.nome}${cor.significado ? ` — ${cor.significado}` : ''}`);
       linhas.push('');
       for (const item of itensCor) {
+        const hier = formatarHierarquiaResumo(item.art.hierarquia);
+        if (hier) linhas.push(`*${hier}*`);
         linhas.push(`### ${formatarRotuloUnidade(item.art)}`);
         linhas.push(`> ==${item.grifo.trecho}==`);
         for (const n of item.notas) {
@@ -216,6 +217,8 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
         linhas.push('');
       }
       for (const av of notasAvulsasCor) {
+        const hier = formatarHierarquiaResumo(av.art.hierarquia);
+        if (hier) linhas.push(`*${hier}*`);
         linhas.push(`### ${formatarRotuloUnidade(av.art)}`);
         if (av.nota.trechoSelecionado) {
           linhas.push(`> "${av.nota.trechoSelecionado}"`);
@@ -241,6 +244,8 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
       linhas.push('## Anotações gerais');
       linhas.push('');
       for (const item of notasSemCor) {
+        const hier = formatarHierarquiaResumo(item.art.hierarquia);
+        if (hier) linhas.push(`*${hier}*`);
         linhas.push(`### ${formatarRotuloUnidade(item.art)}`);
         if (item.nota.trechoSelecionado) {
           linhas.push(`> "${item.nota.trechoSelecionado}"`);
@@ -332,7 +337,107 @@ export function obterTextoAnotacaoPreservandoQuebras(
   return base.replace(/\r\n?/g, '\n').trim();
 }
 
-export function gerarPdfEsquematizado(dados: DadosExportacaoPreparados): Blob {
+export const CAMINHO_IMAGEM_CABECALHO_PDF = '/assets/aistudio/Lei_Seca_b0ede0df.png';
+
+export interface ImagemCabecalhoPdf {
+  dataUrl: string;
+  larguraPx: number;
+  alturaPx: number;
+}
+
+let cacheImagemCabecalhoPdf: ImagemCabecalhoPdf | null = null;
+
+export async function carregarImagemCabecalhoPdf(): Promise<ImagemCabecalhoPdf | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return null;
+  }
+  if (cacheImagemCabecalhoPdf) {
+    return cacheImagemCabecalhoPdf;
+  }
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Falha ao carregar imagem do cabeçalho do PDF.'));
+      el.src = CAMINHO_IMAGEM_CABECALHO_PDF;
+    });
+
+    const larguraOrig = img.naturalWidth || img.width;
+    const alturaOrig = img.naturalHeight || img.height;
+    if (!larguraOrig || !alturaOrig) {
+      return null;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = larguraOrig;
+    canvas.height = alturaOrig;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+      return null;
+    }
+
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, larguraOrig, alturaOrig);
+
+    let minX = larguraOrig;
+    let minY = alturaOrig;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let py = 0; py < alturaOrig; py++) {
+      for (let px = 0; px < larguraOrig; px++) {
+        const idx = (py * larguraOrig + px) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const a = data[idx + 3];
+        if (a > 15 && (r < 245 || g < 245 || b < 245)) {
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+        }
+      }
+    }
+
+    if (maxX < minX || maxY < minY) {
+      minX = 0;
+      minY = 0;
+      maxX = larguraOrig - 1;
+      maxY = alturaOrig - 1;
+    }
+
+    const cropW = maxX - minX + 1;
+    const cropH = maxY - minY + 1;
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = cropW;
+    cropCanvas.height = cropH;
+    const cropCtx = cropCanvas.getContext('2d');
+    if (!cropCtx) {
+      return null;
+    }
+
+    cropCtx.fillStyle = '#ffffff';
+    cropCtx.fillRect(0, 0, cropW, cropH);
+    cropCtx.drawImage(img, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+
+    const resultado: ImagemCabecalhoPdf = {
+      dataUrl: cropCanvas.toDataURL('image/png'),
+      larguraPx: cropW,
+      alturaPx: cropH,
+    };
+    cacheImagemCabecalhoPdf = resultado;
+    return resultado;
+  } catch {
+    return null;
+  }
+}
+
+export function gerarPdfEsquematizado(
+  dados: DadosExportacaoPreparados,
+  cabecalhoImagem?: ImagemCabecalhoPdf | null
+): Blob {
   const { codigo, cores, artigosFiltrados, grifosPorArtigo, anotacoesPorArtigo, opcoes } = dados;
   const mapaCores = new Map(cores.map((c) => [c.id, c]));
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
@@ -348,14 +453,50 @@ export function gerarPdfEsquematizado(dados: DadosExportacaoPreparados): Blob {
   const larguraColuna = (larguraTotal - gapColunas) / 2;
   const xCentroDivisor = margemX + larguraColuna + gapColunas / 2;
 
-  let y = 42;
+  let y = 26;
+  const siteLink = 'estudandoleiseca.com.br';
+  const desenharLinkSiteDireita = (yBaseline: number) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(30, 58, 138);
+    doc.text(siteLink, margemX + larguraTotal, yBaseline, { align: 'right' });
+    if (typeof doc.link === 'function') {
+      const larguraLink = doc.getTextWidth(siteLink);
+      doc.link(margemX + larguraTotal - larguraLink, yBaseline - 9, larguraLink, 12, {
+        url: `https://${siteLink}`,
+      });
+    }
+  };
 
-  // CABEÇALHO E LEGENDA COMPACTA NO TOPO DA PRIMEIRA FOLHA
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(30, 58, 138);
-  doc.text('LEI SECA · CADERNO ESQUEMATIZADO', margemX, y);
-  y += 18;
+  // CABEÇALHO COMPACTO: IMAGEM NO CANTO ESQUERDO E LINK DO SITE NO CANTO DIREITO
+  if (cabecalhoImagem?.dataUrl && cabecalhoImagem.larguraPx > 0 && cabecalhoImagem.alturaPx > 0) {
+    const proporcao = cabecalhoImagem.larguraPx / cabecalhoImagem.alturaPx;
+    let larguraImg = Math.min(larguraTotal * 0.34, 175);
+    let alturaImg = larguraImg / proporcao;
+    if (alturaImg > 28) {
+      alturaImg = 28;
+      larguraImg = alturaImg * proporcao;
+    }
+    doc.addImage(cabecalhoImagem.dataUrl, 'PNG', margemX, y, larguraImg, alturaImg);
+    desenharLinkSiteDireita(y + alturaImg / 2 + 3);
+    // Espaço de pelo menos duas linhas (~30pt) entre o cabeçalho e o restante do conteúdo
+    y += Math.max(alturaImg, 14) + 30;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(30, 58, 138);
+    doc.text('CADERNO ESQUEMATIZADO', margemX, y);
+    y += 16;
+  } else {
+    y = 42;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(30, 58, 138);
+    doc.text('LEI SECA · CADERNO ESQUEMATIZADO', margemX, y);
+    desenharLinkSiteDireita(y);
+    // Espaço de pelo menos duas linhas (~30pt) entre o cabeçalho e o restante do conteúdo
+    y += 30;
+  }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
@@ -640,6 +781,10 @@ export function gerarPdfEsquematizado(dados: DadosExportacaoPreparados): Blob {
       y += 3;
 
       for (const item of itens) {
+        const hier = formatarHierarquiaResumo(item.art.hierarquia);
+        if (hier) {
+          desenharTextoMultilinha(hier, 0, larguraColuna, 7.5, 9.5, 'normal', [100, 116, 139]);
+        }
         desenharTextoMultilinha(
           `${formatarRotuloUnidade(item.art)}:`,
           0,
@@ -686,6 +831,10 @@ export function gerarPdfEsquematizado(dados: DadosExportacaoPreparados): Blob {
       }
 
       for (const av of notasAvulsasCor) {
+        const hier = formatarHierarquiaResumo(av.art.hierarquia);
+        if (hier) {
+          desenharTextoMultilinha(hier, 0, larguraColuna, 7.5, 9.5, 'normal', [100, 116, 139]);
+        }
         desenharTextoMultilinha(
           `${formatarRotuloUnidade(av.art)}:`,
           0,
@@ -749,6 +898,10 @@ export function gerarPdfEsquematizado(dados: DadosExportacaoPreparados): Blob {
       desenharTextoMultilinha('Anotações gerais', 0, larguraColuna, 10.5, 13, 'bold', [15, 23, 42]);
       y += 3;
       for (const item of notasSemCor) {
+        const hier = formatarHierarquiaResumo(item.art.hierarquia);
+        if (hier) {
+          desenharTextoMultilinha(hier, 0, larguraColuna, 7.5, 9.5, 'normal', [100, 116, 139]);
+        }
         desenharTextoMultilinha(
           `${formatarRotuloUnidade(item.art)}:`,
           0,
@@ -1079,77 +1232,4 @@ async function gerarDocxEsquematizado(dados: DadosExportacaoPreparados): Promise
     sections: [{ children }],
   });
   return Packer.toBlob(doc);
-}
-
-export interface FlashcardGerado {
-  id: string;
-  codigoSigla: string;
-  artigoNumero: string;
-  frente: string;
-  verso: string;
-  corNome: string;
-  nota?: string;
-}
-
-export function gerarFlashcardsDosGrifos(
-  codigos: Codigo[],
-  artigos: Artigo[],
-  grifos: Grifo[],
-  anotacoes: Anotacao[],
-  cores: CorConfig[]
-): FlashcardGerado[] {
-  const mapaCod = new Map(codigos.map((c) => [c.id, c]));
-  const mapaArt = new Map(artigos.map((a) => [a.id, a]));
-  const mapaCor = new Map(cores.map((c) => [c.id, c]));
-  const notasPorGrifo = new Map<string, Anotacao>();
-  for (const n of anotacoes) {
-    if (n.grifoId) notasPorGrifo.set(n.grifoId, n);
-  }
-
-  const cards: FlashcardGerado[] = [];
-  for (const g of grifos) {
-    const art = mapaArt.get(g.artigoId);
-    const cod = mapaCod.get(g.codigoId);
-    if (!art || !cod) continue;
-    const bloco = art.blocos.find((b) => b.id === g.blocoId);
-    if (!bloco) continue;
-    const cor = mapaCor.get(g.corId);
-    const nota = notasPorGrifo.get(g.id);
-
-    const antes = bloco.texto.slice(0, g.inicio);
-    const depois = bloco.texto.slice(g.fim);
-    const contextoComLacuna = `${antes}[...]${depois}`;
-    const frente = `${cod.sigla} · ${formatarRotuloUnidade(art, { curto: true })}${
-      bloco.tipo !== 'caput' ? ` (${bloco.rotulo})` : ''
-    }\n${contextoComLacuna}`;
-
-    cards.push({
-      id: g.id,
-      codigoSigla: cod.sigla,
-      artigoNumero: art.numero,
-      frente,
-      verso: g.trecho,
-      corNome: cor ? `${cor.nome} (${cor.significado})` : g.corId,
-      nota: nota?.conteudoTexto,
-    });
-  }
-  return cards;
-}
-
-export function exportarFlashcardsCsvAnki(cards: FlashcardGerado[]): void {
-  const linhas = cards.map((c) => {
-    const frenteEscapada = escaparHtmlAnki(c.frente);
-    const versoBase = escaparHtmlAnki(c.verso);
-    const versoCompleto = c.nota
-      ? `${versoBase}<br><br><i>Nota: ${escaparHtmlAnki(c.nota)}</i>`
-      : versoBase;
-    const tag = `leiseca::${c.codigoSigla.replace(/\s+/g, '_')}`;
-    return `${escaparCelulaCsvSegura(frenteEscapada)};${escaparCelulaCsvSegura(versoCompleto)};${escaparCelulaCsvSegura(tag)}`;
-  });
-
-  // UTF-8 BOM para compatibilidade direta com Anki e Excel
-  const conteudo = `\uFEFF${linhas.join('\n')}`;
-  const blob = new Blob([conteudo], { type: 'text/csv;charset=utf-8' });
-  const dataStr = new Date().toISOString().slice(0, 10);
-  baixarBlob(blob, `leiseca_anki_flashcards_${dataStr}.csv`);
 }

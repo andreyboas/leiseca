@@ -1,18 +1,21 @@
 import {
   CheckCircle2,
   Database,
+  Landmark,
   LogOut,
   Palette,
   Plus,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   UserCheck,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { SenadoFederalSettingsPanel } from '@/src/components/SenadoFederalSettingsPanel';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { db } from '@/src/db/database';
-import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
+import { type AbaConfiguracoes, useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import { sanitizarUrlSegura } from '@/src/utils/security';
 import {
   CORES_SUGESTAO_MARCADOR,
@@ -24,6 +27,9 @@ export const SettingsView: React.FC = () => {
   const { user, perfil, sair } = useAuth();
   const {
     configuracao,
+    abaConfiguracoes,
+    definirAbaConfiguracoes,
+    ultimoResumoSincSenado,
     atualizarCorConfig,
     adicionarCorPersonalizada,
     removerCorPersonalizada,
@@ -108,19 +114,73 @@ export const SettingsView: React.FC = () => {
     mostrarToast('Banco local limpo com sucesso.', 'info');
   };
 
+  const abas: Array<{
+    id: AbaConfiguracoes;
+    rotulo: string;
+    icone: React.ComponentType<{ className?: string }>;
+    badge?: string;
+  }> = [
+    { id: 'geral', rotulo: 'Conta e Preferências', icone: SlidersHorizontal },
+    { id: 'senado', rotulo: 'Senado Federal (CF e Códigos)', icone: Landmark, badge: ultimoResumoSincSenado && ultimoResumoSincSenado.codigosAtualizados > 0 ? String(ultimoResumoSincSenado.codigosAtualizados) : undefined },
+    { id: 'marcadores', rotulo: 'Marcadores', icone: Palette },
+    { id: 'armazenamento', rotulo: 'Armazenamento', icone: Database },
+  ];
+
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-8 space-y-8">
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-8 space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
           Configurações
         </h1>
         <p className="mt-1 text-sm text-[var(--text-muted)]">
-          Gerencie sua conta, personalize as cores do marca-texto, preferências de leitura e armazenamento local.
+          Gerencie sua conta, baixe e sincronize a Constituição e Códigos do Senado Federal, personalize marcadores e armazenamento local.
         </p>
       </div>
 
+      {/* Navegação por abas */}
+      <div
+        role="tablist"
+        aria-label="Seções de Configurações"
+        className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5"
+      >
+        {abas.map((aba) => {
+          const Icone = aba.icone;
+          const ativa = abaConfiguracoes === aba.id;
+          return (
+            <button
+              key={aba.id}
+              type="button"
+              role="tab"
+              aria-selected={ativa}
+              onClick={() => definirAbaConfiguracoes(aba.id)}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                ativa
+                  ? 'bg-[var(--accent-primary)] text-white shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Icone className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{aba.rotulo}</span>
+              {aba.badge && (
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold font-mono-tabular ${
+                    ativa
+                      ? 'bg-white/20 text-white'
+                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                  }`}
+                >
+                  {aba.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {abaConfiguracoes === 'senado' && <SenadoFederalSettingsPanel />}
+
       {/* Conta conectada */}
-      {user && (
+      {abaConfiguracoes === 'geral' && user && (
         <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -175,7 +235,8 @@ export const SettingsView: React.FC = () => {
       )}
 
       {/* Cores do Marca-texto */}
-      <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-5">
+      {abaConfiguracoes === 'marcadores' && (
+        <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
@@ -388,10 +449,12 @@ export const SettingsView: React.FC = () => {
             </div>
           </div>
         </form>
-      </section>
+        </section>
+      )}
 
       {/* Preferências e Meta */}
-      <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-5">
+      {abaConfiguracoes === 'geral' && (
+        <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-5">
         <h2 className="text-base font-semibold text-[var(--text-primary)]">
           Preferências de estudo e tema
         </h2>
@@ -430,10 +493,12 @@ export const SettingsView: React.FC = () => {
             />
           </div>
         </div>
-      </section>
+        </section>
+      )}
 
       {/* Armazenamento Local e Privacidade */}
-      <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
+      {abaConfiguracoes === 'armazenamento' && (
+        <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
@@ -512,7 +577,8 @@ export const SettingsView: React.FC = () => {
             </button>
           )}
         </div>
-      </section>
+        </section>
+      )}
     </div>
   );
 };

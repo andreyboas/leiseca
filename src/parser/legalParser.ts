@@ -189,7 +189,7 @@ export function limparPaginasPdf(paginas: string[][]): string {
 }
 
 const REGEX_INICIO_ESTRUTURA_OU_BLOCO =
-  /^(?:PARTE\s+(?:GERAL|ESPECIAL|[IVXLCDM]+|\w+)|LIVRO\s+(?:[IVXLCDM]+|\w+)|T[ÍI]TULO\s+(?:[IVXLCDM]+|\d+)|CAP[ÍI]TULO\s+(?:[IVXLCDM]+|\d+)|SE[ÇC][ÃA]O\s+(?:[IVXLCDM]+|\d+)|SUBSE[ÇC][ÃA]O\s+(?:[IVXLCDM]+|\d+)|Art\.?\s*\d+|Par[áa]grafo\s+[úu]nico|§\s*\d+|[IVXLCDM]{1,7}\s*[-–—]\s+|[a-z]{1,2}\)\s+)/i;
+  /^(?:PARTE\s+(?:GERAL|ESPECIAL|PRELIMINAR|INTRODUT[ÓO]RIA|[UÚ]NIC[AO]|PRIMEIR[OA]|SEGUND[OA]|TERCEIR[OA]|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|LIVRO\s+(?:COMPLEMENTAR|PRELIMINAR|[UÚ]NICO|PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO|QUINTO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|T[ÍI]TULO\s+(?:[UÚ]NICO|PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO|QUINTO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|CAP[ÍI]TULO\s+(?:[UÚ]NICO|PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO|QUINTO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|SE[ÇC][ÃA]O\s+(?:[UÚ]NICA|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|SUBSE[ÇC][ÃA]O\s+(?:[UÚ]NICA|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)|Art\.?\s*\d+|Par[áa]grafo\s+[úu]nico|§\s*\d+|[IVXLCDM]{1,7}\s*[-–—]\s+|[a-z]{1,2}\)\s+)/i;
 
 /**
  * Junta quebras de linha no meio de frases em parágrafos contínuos
@@ -811,12 +811,18 @@ export function recalcularSegmentoPorLinhas(
   };
 }
 
-const REGEX_PARTE = /^PARTE\s+(GERAL|ESPECIAL|[IVXLCDM]+|\w+)(?:\s*[-–—:]\s*(.*))?$/i;
-const REGEX_LIVRO = /^LIVRO\s+([IVXLCDM]+|\d+|COMPLEMENTAR|ÚNICO)(?:\s*[-–—:]\s*(.*))?$/i;
-const REGEX_TITULO = /^T[ÍI]TULO\s+([IVXLCDM]+|\d+|ÚNICO)(?:\s*[-–—:]\s*(.*))?$/i;
-const REGEX_CAPITULO = /^CAP[ÍI]TULO\s+([IVXLCDM]+|\d+|ÚNICO)(?:\s*[-–—:]\s*(.*))?$/i;
-const REGEX_SECAO = /^SE[ÇC][ÃA]O\s+([IVXLCDM]+|\d+|ÚNICA)(?:\s*[-–—:]\s*(.*))?$/i;
-const REGEX_SUBSECAO = /^SUBSE[ÇC][ÃA]O\s+([IVXLCDM]+|\d+|ÚNICA)(?:\s*[-–—:]\s*(.*))?$/i;
+const REGEX_PARTE =
+  /^PARTE\s+(GERAL|ESPECIAL|PRELIMINAR|INTRODUT[ÓO]RIA|[UÚ]NIC[AO]|PRIMEIR[OA]|SEGUND[OA]|TERCEIR[OA]|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)(?:\s*[-–—:]\s*(.*)|\s+(.*))?$/i;
+const REGEX_LIVRO =
+  /^LIVRO\s+(COMPLEMENTAR|PRELIMINAR|[UÚ]NICO|PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO|QUINTO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)(?:\s*[-–—:]\s*(.*)|\s+(.*))?$/i;
+const REGEX_TITULO =
+  /^T[ÍI]TULO\s+([UÚ]NICO|PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO|QUINTO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)(?:\s*[-–—:]\s*(.*)|\s+(.*))?$/i;
+const REGEX_CAPITULO =
+  /^CAP[ÍI]TULO\s+([UÚ]NICO|PRIMEIRO|SEGUNDO|TERCEIRO|QUARTO|QUINTO|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)(?:\s*[-–—:]\s*(.*)|\s+(.*))?$/i;
+const REGEX_SECAO =
+  /^SE[ÇC][ÃA]O\s+([UÚ]NICA|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)(?:\s*[-–—:]\s*(.*)|\s+(.*))?$/i;
+const REGEX_SUBSECAO =
+  /^SUBSE[ÇC][ÃA]O\s+([UÚ]NICA|[IVXLCDM]+(?:-[A-Z])?|\d+(?:-[A-Z])?)(?:\s*[-–—:]\s*(.*)|\s+(.*))?$/i;
 
 const REGEX_ARTIGO =
   /^\s*Art\.?\s*(\d+(?:\.\d+)*(?:[º°o]?(?:-[A-Za-z]+)?))\s*(?:[\.\-–—:]\s*|\s+)(.+)$/i;
@@ -830,20 +836,82 @@ const REGEX_INCISO = /^\s*([IVXLCDM]{1,7})\s*[-–—]\s*(.+)$/;
 const REGEX_ALINEA = /^\s*([a-z]{1,2})\)\s*(.+)$/;
 const REGEX_ITEM = /^\s*(\d+(?:\.\d+)?)\s*[\.\)]\s+(.+)$/;
 
+const REGEX_CONECTOR_FINAL_TITULO =
+  /(?:\b(?:e|ou|de|da|do|das|dos|em|no|na|nos|nas|ao|aos|à|às|com|sem|sob|sobre|para|por|pelo|pela|pelos|pelas|entre|contra|perante|mediante|ante|ap[óo]s|at[ée]|desde|o|a|os|as)|,|[-–—])$/i;
+
 function normalizarOrdinalArtigo(numero: string): string {
   // Converte "1o" / "1°" -> "1º" apenas quando imediatamente após dígito no número do artigo
   return numero.replace(/(\d)[o°](?=-|$)/gi, '$1º');
 }
 
-function ehLinhaEstrutural(linha: string): boolean {
-  return (
-    REGEX_PARTE.test(linha) ||
-    REGEX_LIVRO.test(linha) ||
-    REGEX_TITULO.test(linha) ||
-    REGEX_CAPITULO.test(linha) ||
-    REGEX_SECAO.test(linha) ||
-    REGEX_SUBSECAO.test(linha)
+type NivelHierarquia = keyof HierarquiaPath;
+
+interface MatchEstrutural {
+  nivel: NivelHierarquia;
+  subtituloInicial?: string;
+}
+
+const PADROES_ESTRUTURAIS: Array<{ nivel: NivelHierarquia; regex: RegExp }> = [
+  { nivel: 'parte', regex: REGEX_PARTE },
+  { nivel: 'livro', regex: REGEX_LIVRO },
+  { nivel: 'titulo', regex: REGEX_TITULO },
+  { nivel: 'capitulo', regex: REGEX_CAPITULO },
+  { nivel: 'subsecao', regex: REGEX_SUBSECAO },
+  { nivel: 'secao', regex: REGEX_SECAO },
+];
+
+function ehSubtituloEstruturalValidoSemSeparador(sub: string): boolean {
+  if (!sub || sub.length > 180) return false;
+  if (/^(?:PARTE|LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\b/i.test(sub)) {
+    return false;
+  }
+  if (/[;?!]$/.test(sub)) return false;
+  const palavras = sub.split(/\s+/);
+  if (/\.$/.test(sub) && palavras.length > 5) return false;
+  if (
+    /\b(?:estabelece|disp[õo]e|aplica-se|determina|revoga|altera|ser[áa]|poder[áa]|dever[áa]|compreende|constitui|s[ãa]o|est[ãa]o|h[áa]|n[ãa]o\s+se)\b/i.test(
+      sub
+    )
+  ) {
+    return false;
+  }
+  return /^(?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ]|(?:d[aeo]s?|e|em|sobre|a[os]?|o[s]?|à[s]?)\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/.test(
+    sub
   );
+}
+
+function interpretarLinhaEstrutural(
+  linha: string,
+  blocoAnteriorTerminouPontuado = true
+): MatchEstrutural | null {
+  for (const { nivel, regex } of PADROES_ESTRUTURAIS) {
+    const m = linha.match(regex);
+    if (!m) continue;
+    const subComSeparador = m[2]?.trim();
+    const subSemSeparador = m[3]?.trim();
+
+    if (m[2] !== undefined) {
+      if (subComSeparador && subComSeparador.length > 180) return null;
+      return { nivel, subtituloInicial: subComSeparador || undefined };
+    }
+
+    if (subSemSeparador !== undefined && subSemSeparador.length > 0) {
+      if (!blocoAnteriorTerminouPontuado) return null;
+      if (!ehSubtituloEstruturalValidoSemSeparador(subSemSeparador)) return null;
+      return { nivel, subtituloInicial: subSemSeparador };
+    }
+
+    return { nivel };
+  }
+  return null;
+}
+
+function ehLinhaEstrutural(linha: string): boolean {
+  return interpretarLinhaEstrutural(linha, true) !== null;
+}
+
+function ehCaixaAltaTitulo(texto: string): boolean {
+  return /[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/.test(texto) && !/[a-záéíóúâêôãõç]/.test(texto);
 }
 
 function ehPossivelEpigrafe(linha: string, blocoAnteriorTerminouPontuado = true): boolean {
@@ -980,84 +1048,111 @@ export function parseCodigoTexto(
     if (!linha) continue;
 
     // 1. Verificar marcadores hierárquicos (Parte, Livro, Título, Capítulo, Seção, Subseção)
-    const lerTituloCombinado = (base: string): string => {
-      const prox = i + 1 < linhas.length ? linhas[i + 1].trim() : '';
-      if (
-        prox &&
-        prox.length < 130 &&
-        !ehLinhaEstrutural(prox) &&
-        !REGEX_ARTIGO.test(prox) &&
-        !REGEX_ARTIGO_SO_CABECALHO.test(prox) &&
-        !REGEX_PARAGRAFO.test(prox) &&
-        !REGEX_INCISO.test(prox) &&
-        !/^Art\./i.test(prox)
-      ) {
-        i += 1;
-        return `${base} — ${prox}`;
+    const ultimoBlocoAntes =
+      artigoEmConstrucao?.blocos[artigoEmConstrucao.blocos.length - 1];
+    const ultimoBlocoPontuadoHier =
+      !ultimoBlocoAntes || /[\.;:!\?\)"'”’]$/.test(ultimoBlocoAntes.texto.trim());
+
+    const matchEstrutural = interpretarLinhaEstrutural(linha, ultimoBlocoPontuadoHier);
+    if (matchEstrutural) {
+      finalizarArtigoAtual();
+      ultimaLinhaPendenteEpigrafe = undefined;
+
+      const podeSerLinhaDeTitulo = (candidata: string): boolean =>
+        !!candidata &&
+        candidata.length < 160 &&
+        !ehLinhaEstrutural(candidata) &&
+        !REGEX_ARTIGO.test(candidata) &&
+        !REGEX_ARTIGO_SO_CABECALHO.test(candidata) &&
+        !REGEX_PARAGRAFO.test(candidata) &&
+        !REGEX_INCISO.test(candidata) &&
+        !REGEX_ALINEA.test(candidata) &&
+        !/^Art\./i.test(candidata) &&
+        !candidata.startsWith('(');
+
+      let cursor = i;
+      let subtitulo = matchEstrutural.subtituloInicial || '';
+      const tinhaSubtituloNaLinha = subtitulo.length > 0;
+      let linhasExtraSubtitulo = 0;
+
+      // Se a linha estrutural veio sozinha (ex: "TÍTULO III"), tenta capturar a primeira linha de subtítulo
+      if (!subtitulo) {
+        let j = cursor + 1;
+        if (j < linhas.length && !linhas[j].trim()) {
+          j += 1;
+        }
+        const prox = j < linhas.length ? linhas[j].trim() : '';
+        if (podeSerLinhaDeTitulo(prox)) {
+          subtitulo = prox;
+          cursor = j;
+          linhasExtraSubtitulo += 1;
+        }
       }
-      return base;
-    };
 
-    if (REGEX_PARTE.test(linha)) {
-      finalizarArtigoAtual();
-      ultimaLinhaPendenteEpigrafe = undefined;
-      const m = linha.match(REGEX_PARTE)!;
-      hierarquiaAtual.parte = m[2] ? linha : lerTituloCombinado(linha);
-      delete hierarquiaAtual.livro;
-      delete hierarquiaAtual.titulo;
-      delete hierarquiaAtual.capitulo;
-      delete hierarquiaAtual.secao;
-      delete hierarquiaAtual.subsecao;
-      continue;
-    }
+      // Continua consumindo linhas que completam o título quebrado (ex: "Do Adimplemento e" + "Extinção das Obrigações")
+      while (subtitulo && linhasExtraSubtitulo < 5) {
+        let k = cursor + 1;
+        const conectorIncompleto = REGEX_CONECTOR_FINAL_TITULO.test(subtitulo);
+        if (k < linhas.length && !linhas[k].trim()) {
+          if (!conectorIncompleto) break;
+          k += 1;
+        }
+        const prox = k < linhas.length ? linhas[k].trim() : '';
+        if (!podeSerLinhaDeTitulo(prox)) break;
 
-    if (REGEX_LIVRO.test(linha)) {
-      finalizarArtigoAtual();
-      ultimaLinhaPendenteEpigrafe = undefined;
-      const m = linha.match(REGEX_LIVRO)!;
-      hierarquiaAtual.livro = m[2] ? linha : lerTituloCombinado(linha);
-      delete hierarquiaAtual.titulo;
-      delete hierarquiaAtual.capitulo;
-      delete hierarquiaAtual.secao;
-      delete hierarquiaAtual.subsecao;
-      continue;
-    }
+        const iniciaMinuscula = /^[a-záéíóúâêôãõç]/.test(prox);
+        const ambosCaixaAlta =
+          ehCaixaAltaTitulo(subtitulo) &&
+          ehCaixaAltaTitulo(prox) &&
+          !/[.;:!?]$/.test(subtitulo);
 
-    if (REGEX_TITULO.test(linha)) {
-      finalizarArtigoAtual();
-      ultimaLinhaPendenteEpigrafe = undefined;
-      const m = linha.match(REGEX_TITULO)!;
-      hierarquiaAtual.titulo = m[2] ? linha : lerTituloCombinado(linha);
-      delete hierarquiaAtual.capitulo;
-      delete hierarquiaAtual.secao;
-      delete hierarquiaAtual.subsecao;
-      continue;
-    }
+        if (!conectorIncompleto && !iniciaMinuscula && !ambosCaixaAlta) {
+          break;
+        }
 
-    if (REGEX_CAPITULO.test(linha)) {
-      finalizarArtigoAtual();
-      ultimaLinhaPendenteEpigrafe = undefined;
-      const m = linha.match(REGEX_CAPITULO)!;
-      hierarquiaAtual.capitulo = m[2] ? linha : lerTituloCombinado(linha);
-      delete hierarquiaAtual.secao;
-      delete hierarquiaAtual.subsecao;
-      continue;
-    }
+        subtitulo = `${subtitulo} ${prox}`;
+        cursor = k;
+        linhasExtraSubtitulo += 1;
+      }
 
-    if (REGEX_SECAO.test(linha)) {
-      finalizarArtigoAtual();
-      ultimaLinhaPendenteEpigrafe = undefined;
-      const m = linha.match(REGEX_SECAO)!;
-      hierarquiaAtual.secao = m[2] ? linha : lerTituloCombinado(linha);
-      delete hierarquiaAtual.subsecao;
-      continue;
-    }
+      i = cursor;
+      const linhaLimpaBase = linha.replace(/[\s\-–—:]+$/, '');
+      const tituloCompleto = tinhaSubtituloNaLinha
+        ? linhasExtraSubtitulo > 0
+          ? `${linha} ${subtitulo.slice(matchEstrutural.subtituloInicial!.length).trim()}`.trim()
+          : linha
+        : subtitulo
+        ? `${linhaLimpaBase} — ${subtitulo}`
+        : linhaLimpaBase;
 
-    if (REGEX_SUBSECAO.test(linha)) {
-      finalizarArtigoAtual();
-      ultimaLinhaPendenteEpigrafe = undefined;
-      const m = linha.match(REGEX_SUBSECAO)!;
-      hierarquiaAtual.subsecao = m[2] ? linha : lerTituloCombinado(linha);
+      if (matchEstrutural.nivel === 'parte') {
+        hierarquiaAtual.parte = tituloCompleto;
+        delete hierarquiaAtual.livro;
+        delete hierarquiaAtual.titulo;
+        delete hierarquiaAtual.capitulo;
+        delete hierarquiaAtual.secao;
+        delete hierarquiaAtual.subsecao;
+      } else if (matchEstrutural.nivel === 'livro') {
+        hierarquiaAtual.livro = tituloCompleto;
+        delete hierarquiaAtual.titulo;
+        delete hierarquiaAtual.capitulo;
+        delete hierarquiaAtual.secao;
+        delete hierarquiaAtual.subsecao;
+      } else if (matchEstrutural.nivel === 'titulo') {
+        hierarquiaAtual.titulo = tituloCompleto;
+        delete hierarquiaAtual.capitulo;
+        delete hierarquiaAtual.secao;
+        delete hierarquiaAtual.subsecao;
+      } else if (matchEstrutural.nivel === 'capitulo') {
+        hierarquiaAtual.capitulo = tituloCompleto;
+        delete hierarquiaAtual.secao;
+        delete hierarquiaAtual.subsecao;
+      } else if (matchEstrutural.nivel === 'secao') {
+        hierarquiaAtual.secao = tituloCompleto;
+        delete hierarquiaAtual.subsecao;
+      } else if (matchEstrutural.nivel === 'subsecao') {
+        hierarquiaAtual.subsecao = tituloCompleto;
+      }
       continue;
     }
 
@@ -1229,7 +1324,12 @@ export function dividirTextoComRemissoes(texto: string): SegmentoRemissao[] {
   return segmentos.length > 0 ? segmentos : [{ texto, ehRemissao: false }];
 }
 
+export function obterNiveisHierarquia(h: HierarquiaPath): string[] {
+  return [h.parte, h.livro, h.titulo, h.capitulo, h.secao, h.subsecao].filter(
+    (v): v is string => typeof v === 'string' && v.trim().length > 0
+  );
+}
+
 export function formatarHierarquiaResumo(h: HierarquiaPath): string {
-  const partes = [h.parte, h.livro, h.titulo, h.capitulo, h.secao, h.subsecao].filter(Boolean);
-  return partes.join(' › ');
+  return obterNiveisHierarquia(h).join(' › ');
 }

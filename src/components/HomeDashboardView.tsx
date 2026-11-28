@@ -22,7 +22,9 @@ interface HomeDashboardViewProps {
   onAbrirUpload: () => void;
 }
 
-export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({ onAbrirUpload }) => {
+export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
+  onAbrirUpload,
+}) => {
   const { user, perfil } = useAuth();
   const {
     configuracao,
@@ -474,7 +476,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({ onAbrirUpl
                 04. Revise e exporte
               </p>
               <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                Use a fila espaçada (1, 3, 7, 15 e 30 dias), gere flashcards Anki e exporte PDFs esquematizados.
+                Use a fila espaçada (1, 3, 7, 15 e 30 dias), monte mapas mentais e exporte PDFs esquematizados.
               </p>
             </div>
           </div>
