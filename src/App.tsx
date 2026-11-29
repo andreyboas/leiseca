@@ -61,6 +61,7 @@ export default function App() {
     pagina,
     toast,
     configuracao,
+    sidebarPrincipalRecolhida,
     inicializar,
     navegarPara,
     setBuscaGlobalAberta,
@@ -75,7 +76,7 @@ export default function App() {
   const [uploadModalAberto, setUploadModalAberto] = useState(false);
 
   const prefs = configuracao.preferencias;
-  const recolhida = !!prefs.sidebarPrincipalRecolhida;
+  const recolhida = sidebarPrincipalRecolhida;
   const larguraSalva = prefs.sidebarPrincipalLargura ?? 256;
   const modoFocoTotal = pagina === 'leitor' && !!prefs.modoFocoTotal;
 
@@ -94,6 +95,7 @@ export default function App() {
 
   // Endereço do navegador acompanha a seção: cada seção tem seu link e o botão voltar funciona
   const primeiroEnderecoRef = useRef(true);
+  const ultimaPaginaScrollRef = useRef<PaginaAtiva | null>(null);
   const conteudoRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -108,7 +110,10 @@ export default function App() {
       }
     }
     primeiroEnderecoRef.current = false;
-    conteudoRef.current?.scrollTo({ top: 0 });
+    if (ultimaPaginaScrollRef.current !== pagina) {
+      ultimaPaginaScrollRef.current = pagina;
+      conteudoRef.current?.scrollTo({ top: 0 });
+    }
   }, [authReady, user, emailVerificado, pagina]);
 
   // Botão voltar/avançar do navegador troca de seção
@@ -197,12 +202,16 @@ export default function App() {
       {!modoFocoTotal && (
         <aside
           aria-label="Navegação principal"
+          aria-hidden={recolhida}
+          inert={recolhida}
           style={{
             width: recolhida ? 0 : `${larguraTemp}px`,
           }}
           className={`print-hidden relative hidden lg:flex shrink-0 flex-col bg-[var(--bg-surface)] overflow-hidden ${
-            recolhida ? 'border-r-0' : 'border-r border-[var(--border-hairline)]'
-          } ${redimensionando ? '' : 'transition-[width] duration-200 ease-out'}`}
+            recolhida
+              ? 'border-r-0 invisible pointer-events-none select-none delay-200'
+              : 'border-r border-[var(--border-hairline)] visible pointer-events-auto delay-0'
+          } ${redimensionando ? '' : 'transition-[width,visibility] duration-200 ease-out'}`}
         >
           <div
             style={{ width: `${larguraTemp}px` }}
@@ -279,10 +288,11 @@ export default function App() {
                 </div>
                 <button
                   type="button"
+                  disabled={recolhida}
                   onClick={() => void sair()}
                   title="Sair da conta"
                   aria-label="Sair da conta"
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-red-600 dark:hover:text-red-400 cursor-pointer disabled:pointer-events-none"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -312,6 +322,7 @@ export default function App() {
         role="dialog"
         aria-modal="true"
         aria-hidden={!menuMobileAberto}
+        inert={!menuMobileAberto}
         aria-label="Menu de navegação"
       >
         <div
@@ -409,12 +420,13 @@ export default function App() {
                 </div>
                 <button
                   type="button"
+                  disabled={!menuMobileAberto}
                   onClick={() => {
                     setMenuMobileAberto(false);
                     void sair();
                   }}
                   aria-label="Sair da conta"
-                  className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                  className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-red-600 dark:hover:text-red-400 cursor-pointer disabled:pointer-events-none"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -482,7 +494,10 @@ export default function App() {
         )}
 
         {/* Viewport de Conteúdo */}
-        <div ref={conteudoRef} className="touch-scroll flex-1 overflow-y-auto overflow-x-hidden">
+        <div
+          ref={conteudoRef}
+          className="touch-scroll overscroll-contain min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+        >
           {pagina === 'inicio' && (
             <HomeDashboardView
               onAbrirUpload={() => setUploadModalAberto(true)}

@@ -1158,7 +1158,7 @@ export const MindMapsView: React.FC = () => {
   const origemMouse = origemConexaoId ? mapaNosLookup.get(origemConexaoId) : null;
 
   return (
-    <div className="flex h-full min-h-[calc(100dvh-3.5rem)] flex-col overflow-hidden bg-[var(--bg-canvas)]">
+    <div className="flex h-full flex-col overflow-hidden bg-[var(--bg-canvas)]">
       {/* Barra superior de ferramentas */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 sm:px-4">
         <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">

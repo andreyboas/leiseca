@@ -54,6 +54,7 @@ body {
   color: var(--text-primary);
   overflow-x: hidden;
   overflow-x: clip;
+  overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -90,8 +91,8 @@ picture {
 }
 
 .reader-shell-height {
-  height: calc(100vh - 3.5rem);
-  height: calc(100dvh - 3.5rem);
+  height: calc(100vh - 3.5rem - env(safe-area-inset-top, 0px));
+  height: calc(100dvh - 3.5rem - env(safe-area-inset-top, 0px));
 }
 
 /* Safe-area para dispositivos com notch e barra gestual inferior */

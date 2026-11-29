@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   decidirEstrategiaSincronizacaoInicial,
+  deveProcessarSnapshotRemoto,
   garantirIdSeguro,
   prepararAnotacaoNuvem,
   prepararAppConfigNuvem,
@@ -268,5 +269,71 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
       atualizadoEm: 1000,
     };
     expect(prepararMapaMentalNuvem(mapa, uid)?.ownerUid).toBe(uid);
+  });
+
+  it('ignora snapshots locais pendentes, ecos do mesmo dispositivo e adia puxadas durante mutações em voo', () => {
+    expect(
+      deveProcessarSnapshotRemoto({
+        snapHasPendingWrites: true,
+        remoteDeviceId: 'dev_outro',
+        localDeviceId: 'dev_local',
+        remoteRevs: { studyRev: 10, contentRev: 2 },
+        knownLocalRevs: { studyRev: 5, contentRev: 2 },
+        hasLocalPendingWork: false,
+      })
+    ).toEqual({
+      processar: false,
+      adiarPosFlush: false,
+      pullStudy: false,
+      pullContent: false,
+    });
+
+    expect(
+      deveProcessarSnapshotRemoto({
+        snapHasPendingWrites: false,
+        remoteDeviceId: 'dev_local',
+        localDeviceId: 'dev_local',
+        remoteRevs: { studyRev: 5, contentRev: 2 },
+        knownLocalRevs: { studyRev: 5, contentRev: 2 },
+        hasLocalPendingWork: false,
+      })
+    ).toEqual({
+      processar: false,
+      adiarPosFlush: false,
+      pullStudy: false,
+      pullContent: false,
+    });
+
+    expect(
+      deveProcessarSnapshotRemoto({
+        snapHasPendingWrites: false,
+        remoteDeviceId: 'dev_outro',
+        localDeviceId: 'dev_local',
+        remoteRevs: { studyRev: 6, contentRev: 2 },
+        knownLocalRevs: { studyRev: 5, contentRev: 2 },
+        hasLocalPendingWork: true,
+      })
+    ).toEqual({
+      processar: false,
+      adiarPosFlush: true,
+      pullStudy: false,
+      pullContent: false,
+    });
+
+    expect(
+      deveProcessarSnapshotRemoto({
+        snapHasPendingWrites: false,
+        remoteDeviceId: 'dev_outro',
+        localDeviceId: 'dev_local',
+        remoteRevs: { studyRev: 6, contentRev: 3 },
+        knownLocalRevs: { studyRev: 5, contentRev: 2 },
+        hasLocalPendingWork: false,
+      })
+    ).toEqual({
+      processar: true,
+      adiarPosFlush: false,
+      pullStudy: true,
+      pullContent: true,
+    });
   });
 });

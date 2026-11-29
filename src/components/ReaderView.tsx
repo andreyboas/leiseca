@@ -1372,7 +1372,7 @@ export const ReaderView: React.FC = () => {
   return (
     <div
       className={`flex flex-col overflow-hidden ${
-        modoFocoTotal ? 'app-shell-height' : 'reader-shell-height'
+        modoFocoTotal ? 'app-shell-height' : 'h-full'
       }`}
     >
       {/* Barra de ferramentas superior do Leitor */}
@@ -1778,6 +1778,8 @@ export const ReaderView: React.FC = () => {
         {!modoFocoTotal && (
           <aside
             aria-label="Árvore de pastas e índice"
+            aria-hidden={!sidebarLeitorAberta}
+            inert={!sidebarLeitorAberta}
             style={
               {
                 '--leitor-w': `${larguraLeitorTemp}px`,
@@ -1785,9 +1787,9 @@ export const ReaderView: React.FC = () => {
             }
             className={`print-hidden relative z-20 flex shrink-0 flex-col bg-[var(--bg-surface)] overflow-hidden max-lg:fixed max-lg:top-14 max-lg:bottom-0 max-lg:left-0 max-lg:w-[min(85vw,21rem)] max-lg:shadow-2xl ${
               sidebarLeitorAberta
-                ? 'lg:w-[var(--leitor-w)] border-r border-[var(--border-hairline)]'
-                : 'lg:w-0 border-r-0 max-lg:hidden'
-            } ${redimensionandoLeitor ? '' : 'transition-[width] duration-200 ease-out'}`}
+                ? 'lg:w-[var(--leitor-w)] lg:visible lg:pointer-events-auto lg:delay-0 border-r border-[var(--border-hairline)]'
+                : 'lg:w-0 lg:invisible lg:pointer-events-none lg:select-none lg:delay-200 border-r-0 max-lg:hidden'
+            } ${redimensionandoLeitor ? '' : 'transition-[width,visibility] duration-200 ease-out'}`}
           >
             <div className="flex h-full w-full lg:w-[var(--leitor-w)] flex-col">
               <div className="border-b border-[var(--border-hairline)] p-3 space-y-2">
@@ -1836,7 +1838,7 @@ export const ReaderView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="touch-scroll flex-1 overflow-y-auto p-2 space-y-2">
+              <div className="touch-scroll overscroll-contain flex-1 overflow-y-auto p-2 space-y-2">
                 <div>{renderPastasLeitor(null)}</div>
 
                 {buscaArvore.trim() && resultadosOutrosCodigos.length > 0 && (
@@ -1887,7 +1889,7 @@ export const ReaderView: React.FC = () => {
         {/* Coluna 2: Viewport Principal de Leitura (largura confortável de 65-80 caracteres em telas grandes) */}
         <main className="print-area relative flex-1 overflow-hidden bg-[var(--bg-canvas)]">
           {preferencias.modoVisualizacao === 'foco' ? (
-            <div className="touch-scroll h-full overflow-y-auto px-3 py-5 sm:px-8 sm:py-10">
+            <div className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-8 sm:py-10">
               <div className="mx-auto w-full max-w-[72ch] space-y-6">
                 {artigoAtivo ? (
                   <>
@@ -1993,7 +1995,7 @@ export const ReaderView: React.FC = () => {
             </div>
           ) : (
             /* MODO LISTA CONTÍNUA VIRTUALIZADA */
-            <div ref={listaScrollRef} className="touch-scroll h-full overflow-y-auto px-3 py-5 sm:px-8">
+            <div ref={listaScrollRef} className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-8">
               {!artigosProntos ? (
                 <div className="flex justify-center py-12">
                   <BookLoader size="md" mostrarTexto texto="Carregando documento…" />
@@ -2260,7 +2262,7 @@ export const ReaderView: React.FC = () => {
               </div>
             </div>
 
-            <div className="touch-scroll flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="touch-scroll overscroll-contain flex-1 overflow-y-auto p-4 space-y-4">
               {novaNotaDados && novaNotaDados.artigoId === artigoAtivo.id && (
                 <div className="rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--bg-canvas)] p-3.5">
                   <p className="mb-2 text-xs font-semibold text-[var(--text-primary)]">

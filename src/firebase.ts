@@ -1,7 +1,9 @@
 import { initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
+  setPersistence,
   type User,
 } from 'firebase/auth';
 import {
@@ -26,6 +28,17 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 auth.languageCode = 'pt-BR';
+
+const persistenciaAuthPromise: Promise<void> =
+  typeof window !== 'undefined'
+    ? setPersistence(auth, browserLocalPersistence).catch((err) => {
+        console.warn('Não foi possível fixar persistência local de autenticação:', err);
+      })
+    : Promise.resolve();
+
+export function garantirPersistenciaAuth(): Promise<void> {
+  return persistenciaAuthPromise;
+}
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({

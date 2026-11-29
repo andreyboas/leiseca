@@ -12,6 +12,7 @@ import type {
 } from '@/src/types/domain';
 import {
   extrairTextoDeHtmlSeguro,
+  formatarNomeArquivoLeiSeca,
   sanitizarNomeArquivo,
 } from '@/src/utils/security';
 import { formatarDataBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
@@ -128,37 +129,52 @@ function corParaDocxHighlight(
   }
 }
 
+export function gerarNomeArquivoExportacao(
+  codigo: Pick<Codigo, 'nome' | 'sigla'>,
+  formato: FormatoExportacao,
+  dataStr = new Date().toISOString().slice(0, 10)
+): string {
+  if (formato === 'json') {
+    return formatarNomeArquivoLeiSeca(
+      `Backup Completo (${dataStr})`,
+      'json',
+      'Backup Completo'
+    );
+  }
+  const nomeBase = (codigo.nome || '').trim() || (codigo.sigla || '').trim() || 'Documento';
+  const ext = formato === 'markdown' ? 'md' : formato;
+  return formatarNomeArquivoLeiSeca(nomeBase, ext, 'Documento');
+}
+
 export async function executarExportacao(dados: DadosExportacaoPreparados): Promise<void> {
   const { codigo, opcoes } = dados;
-  const slug = codigo.sigla.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-  const dataStr = new Date().toISOString().slice(0, 10);
 
   if (opcoes.formato === 'json') {
     const backup = await exportarBackupCompleto();
     const blob = new Blob([JSON.stringify(backup, null, 2)], {
       type: 'application/json;charset=utf-8',
     });
-    baixarBlob(blob, `leiseca_backup_${dataStr}.json`);
+    baixarBlob(blob, gerarNomeArquivoExportacao(codigo, 'json'));
     return;
   }
 
   if (opcoes.formato === 'markdown') {
     const md = gerarMarkdownEsquematizado(dados);
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    baixarBlob(blob, `leiseca_${slug}_${dataStr}.md`);
+    baixarBlob(blob, gerarNomeArquivoExportacao(codigo, 'markdown'));
     return;
   }
 
   if (opcoes.formato === 'docx') {
     const blob = await gerarDocxEsquematizado(dados);
-    baixarBlob(blob, `leiseca_${slug}_${dataStr}.docx`);
+    baixarBlob(blob, gerarNomeArquivoExportacao(codigo, 'docx'));
     return;
   }
 
   if (opcoes.formato === 'pdf') {
     const imagemCabecalho = await carregarImagemCabecalhoPdf();
     const blob = gerarPdfEsquematizado(dados, imagemCabecalho);
-    baixarBlob(blob, `leiseca_${slug}_${dataStr}.pdf`);
+    baixarBlob(blob, gerarNomeArquivoExportacao(codigo, 'pdf'));
   }
 }
 

@@ -32,6 +32,7 @@ import {
   computarDiffArtigosSenado,
   construirHistoricoInicialSenado,
 } from '@/src/services/senadoDiff';
+import { executarSemHooksNuvem } from '@/src/services/cloudSync';
 import type {
   Anotacao,
   Artigo,
@@ -142,6 +143,7 @@ interface LeiSecaState {
   codigoAtivoId: string | null;
   artigoAtivoId: string | null;
   buscaGlobalAberta: boolean;
+  sidebarPrincipalRecolhida: boolean;
   sidebarLeitorAberta: boolean;
   painelNotasAberto: boolean;
   modoMemorizacao: boolean;
@@ -172,7 +174,10 @@ interface LeiSecaState {
   mostrarToast: (mensagem: string, tipo?: 'sucesso' | 'erro' | 'info') => void;
   limparToast: () => void;
 
-  atualizarPreferencias: (parcial: Partial<PreferenciasLeitura>) => Promise<void>;
+  atualizarPreferencias: (
+    parcial: Partial<PreferenciasLeitura>,
+    opcoes?: { apenasLocal?: boolean }
+  ) => Promise<void>;
   sincronizarPreferenciasUsuario: (preferenciasUsuario?: {
     escalaFonteInterface?: number;
     tamanhoFonteLeitor?: number;
@@ -322,6 +327,32 @@ function novoId(prefixo: string): string {
   return `${prefixo}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+const CHAVE_UI_SIDEBAR_PRINCIPAL_RECOLHIDA = 'leiseca_ui_sidebar_principal_recolhida';
+
+function lerSidebarPrincipalRecolhidaLocal(): boolean | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CHAVE_UI_SIDEBAR_PRINCIPAL_RECOLHIDA);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function salvarSidebarPrincipalRecolhidaLocal(recolhida: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      CHAVE_UI_SIDEBAR_PRINCIPAL_RECOLHIDA,
+      recolhida ? 'true' : 'false'
+    );
+  } catch {
+    // noop
+  }
+}
+
 export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
   inicializado: false,
   pagina: 'inicio',
@@ -329,6 +360,7 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
   codigoAtivoId: null,
   artigoAtivoId: null,
   buscaGlobalAberta: false,
+  sidebarPrincipalRecolhida: lerSidebarPrincipalRecolhidaLocal() ?? false,
   sidebarLeitorAberta: false,
   painelNotasAberto: false,
   modoMemorizacao: false,
@@ -361,11 +393,24 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
     }
     const ehTelaCompacta =
       typeof window !== 'undefined' && window.innerWidth < 1024;
+    const sidebarLocalSalva = lerSidebarPrincipalRecolhidaLocal();
+    const sidebarRecolhidaInicial =
+      sidebarLocalSalva !== null
+        ? sidebarLocalSalva
+        : (cfg.preferencias.sidebarPrincipalRecolhida ?? false);
+    const cfgComUiLocal: ConfiguracaoUsuario = {
+      ...cfg,
+      preferencias: {
+        ...cfg.preferencias,
+        sidebarPrincipalRecolhida: sidebarRecolhidaInicial,
+      },
+    };
     set({
       inicializado: true,
-      configuracao: cfg,
+      configuracao: cfgComUiLocal,
       codigoAtivoId: cfg.ultimoCodigoId || null,
       artigoAtivoId: cfg.ultimoArtigoId || null,
+      sidebarPrincipalRecolhida: sidebarRecolhidaInicial,
       sidebarLeitorAberta: ehTelaCompacta
         ? false
         : (cfg.preferencias.sidebarLeitorAberta ?? false),
@@ -390,24 +435,36 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
 
   recarregarDoBanco: async () => {
     const cfg = await garantirConfiguracaoInicial();
-    aplicarTemaNoDocumento(cfg.preferencias.tema);
+    const estadoAtual = get();
+    const sidebarPrincipalRecolhidaAtual = estadoAtual.sidebarPrincipalRecolhida;
+    const sidebarLeitorAbertaAtual = estadoAtual.sidebarLeitorAberta;
+    const painelNotasAbertoAtual = estadoAtual.painelNotasAberto;
+    const modoFocoTotalAtual = !!estadoAtual.configuracao.preferencias.modoFocoTotal;
+
+    const cfgPreservado: ConfiguracaoUsuario = {
+      ...cfg,
+      preferencias: {
+        ...cfg.preferencias,
+        sidebarPrincipalRecolhida: sidebarPrincipalRecolhidaAtual,
+        sidebarLeitorAberta: sidebarLeitorAbertaAtual,
+        painelNotasAberto: painelNotasAbertoAtual,
+        modoFocoTotal: modoFocoTotalAtual,
+      },
+    };
+
+    aplicarTemaNoDocumento(cfgPreservado.preferencias.tema);
     aplicarTamanhoFonteNoDocumento(
-      cfg.preferencias.escalaFonteInterface ?? ESCALA_FONTE_INTERFACE_PADRAO,
-      cfg.preferencias.tamanhoFonte ?? TAMANHO_FONTE_LEITOR_PADRAO
+      cfgPreservado.preferencias.escalaFonteInterface ?? ESCALA_FONTE_INTERFACE_PADRAO,
+      cfgPreservado.preferencias.tamanhoFonte ?? TAMANHO_FONTE_LEITOR_PADRAO
     );
-    const ehTelaCompacta =
-      typeof window !== 'undefined' && window.innerWidth < 1024;
     set({
       inicializado: true,
-      configuracao: cfg,
+      configuracao: cfgPreservado,
       codigoAtivoId: cfg.ultimoCodigoId || null,
       artigoAtivoId: cfg.ultimoArtigoId || null,
-      sidebarLeitorAberta: ehTelaCompacta
-        ? false
-        : (cfg.preferencias.sidebarLeitorAberta ?? false),
-      painelNotasAberto: ehTelaCompacta
-        ? false
-        : (cfg.preferencias.painelNotasAberto ?? false),
+      sidebarPrincipalRecolhida: sidebarPrincipalRecolhidaAtual,
+      sidebarLeitorAberta: sidebarLeitorAbertaAtual,
+      painelNotasAberto: painelNotasAbertoAtual,
     });
   },
 
@@ -418,6 +475,9 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
       codigoAtivoId: null,
       artigoAtivoId: null,
       buscaGlobalAberta: false,
+      sidebarPrincipalRecolhida: lerSidebarPrincipalRecolhidaLocal() ?? false,
+      sidebarLeitorAberta: false,
+      painelNotasAberto: false,
       modoMemorizacao: false,
       configuracao: CONFIGURACAO_PADRAO,
       undoStack: [],
@@ -514,34 +574,48 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
 
   setSidebarLeitorAberta: (aberta) => {
     set({ sidebarLeitorAberta: aberta });
-    void get().atualizarPreferencias({ sidebarLeitorAberta: aberta });
+    void get().atualizarPreferencias({ sidebarLeitorAberta: aberta }, { apenasLocal: true });
   },
 
   setPainelNotasAberto: (aberto) => {
     set({ painelNotasAberto: aberto });
-    void get().atualizarPreferencias({ painelNotasAberto: aberto });
+    void get().atualizarPreferencias({ painelNotasAberto: aberto }, { apenasLocal: true });
   },
 
   setModoMemorizacao: (ativo) => set({ modoMemorizacao: ativo }),
 
   alternarSidebarPrincipal: async () => {
-    const atual = !!get().configuracao.preferencias.sidebarPrincipalRecolhida;
-    await get().atualizarPreferencias({ sidebarPrincipalRecolhida: !atual });
+    const novo = !get().sidebarPrincipalRecolhida;
+    set({ sidebarPrincipalRecolhida: novo });
+    salvarSidebarPrincipalRecolhidaLocal(novo);
+    await get().atualizarPreferencias(
+      { sidebarPrincipalRecolhida: novo },
+      { apenasLocal: true }
+    );
   },
 
   definirLarguraSidebarPrincipal: async (largura) => {
     const clamped = Math.max(200, Math.min(360, Math.round(largura)));
-    await get().atualizarPreferencias({ sidebarPrincipalLargura: clamped });
+    await get().atualizarPreferencias(
+      { sidebarPrincipalLargura: clamped },
+      { apenasLocal: true }
+    );
   },
 
   definirLarguraSidebarLeitor: async (largura) => {
     const clamped = Math.max(220, Math.min(440, Math.round(largura)));
-    await get().atualizarPreferencias({ sidebarLeitorLargura: clamped });
+    await get().atualizarPreferencias(
+      { sidebarLeitorLargura: clamped },
+      { apenasLocal: true }
+    );
   },
 
   definirLarguraPainelNotas: async (largura) => {
     const clamped = Math.max(280, Math.min(520, Math.round(largura)));
-    await get().atualizarPreferencias({ painelNotasLargura: clamped });
+    await get().atualizarPreferencias(
+      { painelNotasLargura: clamped },
+      { apenasLocal: true }
+    );
   },
 
   alternarModoFocoTotal: async () => {
@@ -551,11 +625,14 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
       sidebarLeitorAberta: false,
       painelNotasAberto: false,
     });
-    await get().atualizarPreferencias({
-      modoFocoTotal: novo,
-      sidebarLeitorAberta: false,
-      painelNotasAberto: false,
-    });
+    await get().atualizarPreferencias(
+      {
+        modoFocoTotal: novo,
+        sidebarLeitorAberta: false,
+        painelNotasAberto: false,
+      },
+      { apenasLocal: true }
+    );
   },
 
   mostrarToast: (mensagem, tipo = 'info') => {
@@ -570,7 +647,7 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
 
   limparToast: () => set({ toast: null }),
 
-  atualizarPreferencias: async (parcial) => {
+  atualizarPreferencias: async (parcial, opcoes) => {
     const atual = get().configuracao;
     const escalaNormalizada =
       parcial.escalaFonteInterface !== undefined
@@ -603,8 +680,19 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
       preferencias: novasPrefs,
       atualizadoEm: Date.now(),
     };
-    set({ configuracao: novaCfg });
-    await db.configuracoes.put(novaCfg);
+    set((s) => ({
+      configuracao: novaCfg,
+      ...(typeof parcial.sidebarPrincipalRecolhida === 'boolean'
+        ? { sidebarPrincipalRecolhida: parcial.sidebarPrincipalRecolhida }
+        : { sidebarPrincipalRecolhida: s.sidebarPrincipalRecolhida }),
+    }));
+    if (opcoes?.apenasLocal) {
+      await executarSemHooksNuvem(async () => {
+        await db.configuracoes.put(novaCfg);
+      });
+    } else {
+      await db.configuracoes.put(novaCfg);
+    }
 
     const usuarioAtual = auth.currentUser;
     if (

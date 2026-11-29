@@ -91,6 +91,44 @@ export interface RevisoesSinc {
   contentRev: number;
 }
 
+export function deveProcessarSnapshotRemoto(params: {
+  snapHasPendingWrites: boolean;
+  remoteDeviceId: string;
+  localDeviceId: string;
+  remoteRevs: RevisoesSinc;
+  knownLocalRevs: RevisoesSinc;
+  hasLocalPendingWork: boolean;
+}): {
+  processar: boolean;
+  adiarPosFlush: boolean;
+  pullStudy: boolean;
+  pullContent: boolean;
+} {
+  if (params.snapHasPendingWrites) {
+    return { processar: false, adiarPosFlush: false, pullStudy: false, pullContent: false };
+  }
+  const pullStudy = params.remoteRevs.studyRev > params.knownLocalRevs.studyRev;
+  const pullContent = params.remoteRevs.contentRev > params.knownLocalRevs.contentRev;
+
+  if (
+    params.remoteDeviceId === params.localDeviceId &&
+    !pullStudy &&
+    !pullContent
+  ) {
+    return { processar: false, adiarPosFlush: false, pullStudy: false, pullContent: false };
+  }
+
+  if (!pullStudy && !pullContent) {
+    return { processar: false, adiarPosFlush: false, pullStudy: false, pullContent: false };
+  }
+
+  if (params.hasLocalPendingWork) {
+    return { processar: false, adiarPosFlush: true, pullStudy: false, pullContent: false };
+  }
+
+  return { processar: true, adiarPosFlush: false, pullStudy, pullContent };
+}
+
 export type EstrategiaSincInicial =
   | 'em_dia'
   | 'baixar_desatualizado'
@@ -662,6 +700,8 @@ let onHydratedCallback: (() => Promise<void> | void) | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let flushEmAndamento: Promise<void> | null = null;
 let revisoesLocais: RevisoesSinc = { studyRev: 0, contentRev: 0 };
+let revisoesEmVoo: RevisoesSinc | null = null;
+let pullPendentePosFlush = false;
 
 const filaMutacoes = new Map<string, MutacaoPendente>();
 const remoteCreatedAtMap = new Map<string, Timestamp>();
@@ -919,107 +959,116 @@ async function enviarLoteMutacoes(
     if (tocouConteudo) novoContentRev += 1;
   }
 
-  for (let i = 0; i < preparados.length; i += MAX_OPS_POR_LOTE) {
-    const fatia = preparados.slice(i, i + MAX_OPS_POR_LOTE);
-    const ehUltimaFatia = i + MAX_OPS_POR_LOTE >= preparados.length;
-    const batch = writeBatch(firestoreDb);
+  const revisoesAnteriores = { ...revisoesLocais };
+  revisoesEmVoo = {
+    studyRev: novoStudyRev,
+    contentRev: novoContentRev,
+  };
+  salvarRevisoesLocais(uid, revisoesEmVoo);
 
-    for (const item of fatia) {
-      const ref = doc(firestoreDb, 'users', uid, item.mut.colecao, item.mut.id);
-      const key = chaveDoc(uid, item.mut.colecao, item.mut.id);
+  try {
+    for (let i = 0; i < preparados.length; i += MAX_OPS_POR_LOTE) {
+      const fatia = preparados.slice(i, i + MAX_OPS_POR_LOTE);
+      const ehUltimaFatia = i + MAX_OPS_POR_LOTE >= preparados.length;
+      const batch = writeBatch(firestoreDb);
 
-      if (item.mut.op === 'delete') {
-        batch.delete(ref);
-        remoteCreatedAtMap.delete(key);
-        remoteCreatedInSessionPendingTs.delete(key);
-      } else if (item.payload) {
-        const createdAtVal = await resolverCreatedAtParaEscrita(
-          uid,
-          item.mut.colecao,
-          item.mut.id
-        );
-        batch.set(ref, {
-          ...item.payload,
-          createdAt: createdAtVal,
-          updatedAt: serverTimestamp(),
-        });
-        if (!remoteCreatedAtMap.has(key)) {
-          remoteCreatedInSessionPendingTs.add(key);
+      for (const item of fatia) {
+        const ref = doc(firestoreDb, 'users', uid, item.mut.colecao, item.mut.id);
+        const key = chaveDoc(uid, item.mut.colecao, item.mut.id);
+
+        if (item.mut.op === 'delete') {
+          batch.delete(ref);
+          remoteCreatedAtMap.delete(key);
+          remoteCreatedInSessionPendingTs.delete(key);
+        } else if (item.payload) {
+          const createdAtVal = await resolverCreatedAtParaEscrita(
+            uid,
+            item.mut.colecao,
+            item.mut.id
+          );
+          batch.set(ref, {
+            ...item.payload,
+            createdAt: createdAtVal,
+            updatedAt: serverTimestamp(),
+          });
+          if (!remoteCreatedAtMap.has(key)) {
+            remoteCreatedInSessionPendingTs.add(key);
+          }
         }
       }
-    }
 
-    if (ehUltimaFatia && (tocouEstudo || tocouConteudo)) {
-      const userRef = doc(firestoreDb, 'users', uid);
-      batch.update(userRef, {
-        ...(tocouEstudo ? { syncStudyRev: novoStudyRev } : {}),
-        ...(tocouConteudo ? { syncContentRev: novoContentRev } : {}),
-        syncDeviceId: deviceId,
-        updatedAt: serverTimestamp(),
-      });
-    }
+      if (ehUltimaFatia && (tocouEstudo || tocouConteudo)) {
+        const userRef = doc(firestoreDb, 'users', uid);
+        batch.update(userRef, {
+          ...(tocouEstudo ? { syncStudyRev: novoStudyRev } : {}),
+          ...(tocouConteudo ? { syncContentRev: novoContentRev } : {}),
+          syncDeviceId: deviceId,
+          updatedAt: serverTimestamp(),
+        });
+      }
 
-    const batchPath = `users/${uid}/batch`;
-    try {
-      await batch.commit();
-    } catch (error) {
-      // Fallback: se falhou porque algum documento já existia remotamente sem cache local de createdAt
-      let recuperado = false;
+      const batchPath = `users/${uid}/batch`;
       try {
-        for (const item of fatia) {
-          if (item.mut.op === 'upsert') {
-            const key = chaveDoc(uid, item.mut.colecao, item.mut.id);
-            if (!remoteCreatedAtMap.has(key)) {
-              const snap = await getDoc(
-                doc(firestoreDb, 'users', uid, item.mut.colecao, item.mut.id)
-              );
-              const d = snap.data() as Record<string, unknown> | undefined;
-              if (snap.exists() && d?.createdAt) {
-                remoteCreatedAtMap.set(key, d.createdAt as Timestamp);
-                remoteCreatedInSessionPendingTs.delete(key);
-                recuperado = true;
+        await batch.commit();
+      } catch (error) {
+        // Fallback: se falhou porque algum documento já existia remotamente sem cache local de createdAt
+        let recuperado = false;
+        try {
+          for (const item of fatia) {
+            if (item.mut.op === 'upsert') {
+              const key = chaveDoc(uid, item.mut.colecao, item.mut.id);
+              if (!remoteCreatedAtMap.has(key)) {
+                const snap = await getDoc(
+                  doc(firestoreDb, 'users', uid, item.mut.colecao, item.mut.id)
+                );
+                const d = snap.data() as Record<string, unknown> | undefined;
+                if (snap.exists() && d?.createdAt) {
+                  remoteCreatedAtMap.set(key, d.createdAt as Timestamp);
+                  remoteCreatedInSessionPendingTs.delete(key);
+                  recuperado = true;
+                }
               }
             }
           }
-        }
-        if (recuperado) {
-          const retryBatch = writeBatch(firestoreDb);
-          for (const item of fatia) {
-            const ref = doc(firestoreDb, 'users', uid, item.mut.colecao, item.mut.id);
-            const key = chaveDoc(uid, item.mut.colecao, item.mut.id);
-            if (item.mut.op === 'delete') {
-              retryBatch.delete(ref);
-            } else if (item.payload) {
-              const createdAtVal = remoteCreatedAtMap.get(key) ?? serverTimestamp();
-              retryBatch.set(ref, {
-                ...item.payload,
-                createdAt: createdAtVal,
+          if (recuperado) {
+            const retryBatch = writeBatch(firestoreDb);
+            for (const item of fatia) {
+              const ref = doc(firestoreDb, 'users', uid, item.mut.colecao, item.mut.id);
+              const key = chaveDoc(uid, item.mut.colecao, item.mut.id);
+              if (item.mut.op === 'delete') {
+                retryBatch.delete(ref);
+              } else if (item.payload) {
+                const createdAtVal = remoteCreatedAtMap.get(key) ?? serverTimestamp();
+                retryBatch.set(ref, {
+                  ...item.payload,
+                  createdAt: createdAtVal,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }
+            if (ehUltimaFatia && (tocouEstudo || tocouConteudo)) {
+              retryBatch.update(doc(firestoreDb, 'users', uid), {
+                ...(tocouEstudo ? { syncStudyRev: novoStudyRev } : {}),
+                ...(tocouConteudo ? { syncContentRev: novoContentRev } : {}),
+                syncDeviceId: deviceId,
                 updatedAt: serverTimestamp(),
               });
             }
+            await retryBatch.commit();
+          } else {
+            handleFirestoreError(error, OperationType.WRITE, batchPath);
           }
-          if (ehUltimaFatia && (tocouEstudo || tocouConteudo)) {
-            retryBatch.update(doc(firestoreDb, 'users', uid), {
-              ...(tocouEstudo ? { syncStudyRev: novoStudyRev } : {}),
-              ...(tocouConteudo ? { syncContentRev: novoContentRev } : {}),
-              syncDeviceId: deviceId,
-              updatedAt: serverTimestamp(),
-            });
-          }
-          await retryBatch.commit();
-        } else {
-          handleFirestoreError(error, OperationType.WRITE, batchPath);
+        } catch (retryError) {
+          handleFirestoreError(retryError, OperationType.WRITE, batchPath);
         }
-      } catch (retryError) {
-        handleFirestoreError(retryError, OperationType.WRITE, batchPath);
       }
     }
+  } catch (err) {
+    salvarRevisoesLocais(uid, revisoesAnteriores);
+    throw err;
+  } finally {
+    revisoesEmVoo = null;
   }
-
-  salvarRevisoesLocais(uid, {
-    studyRev: novoStudyRev,
-    contentRev: novoContentRev,
-  });
 }
 
 export async function forcarSincronizacaoPendente(): Promise<void> {
@@ -1054,6 +1103,32 @@ export async function forcarSincronizacaoPendente(): Promise<void> {
       flushEmAndamento = null;
       if (filaMutacoes.size > 0 && activeUid === uid && !debounceTimer) {
         agendarFlush();
+      } else if (filaMutacoes.size === 0 && pullPendentePosFlush && activeUid === uid) {
+        pullPendentePosFlush = false;
+        void (async () => {
+          try {
+            const snap = await getDoc(doc(firestoreDb, 'users', uid));
+            if (!snap.exists() || activeUid !== uid) return;
+            const data = snap.data() as Record<string, unknown>;
+            const remoteStudyRev =
+              typeof data.syncStudyRev === 'number' ? Math.max(0, Math.floor(data.syncStudyRev)) : 0;
+            const remoteContentRev =
+              typeof data.syncContentRev === 'number' ? Math.max(0, Math.floor(data.syncContentRev)) : 0;
+            const cols: ColecaoNuvemNome[] = [];
+            if (remoteStudyRev > revisoesLocais.studyRev) cols.push(...COLECOES_ESTUDO);
+            if (remoteContentRev > revisoesLocais.contentRev) cols.push(...COLECOES_CONTEUDO);
+            if (cols.length > 0 && filaMutacoes.size === 0 && !flushEmAndamento) {
+              await puxarColecoesParaDexie(uid, cols);
+              salvarRevisoesLocais(uid, {
+                studyRev: Math.max(revisoesLocais.studyRev, remoteStudyRev),
+                contentRev: Math.max(revisoesLocais.contentRev, remoteContentRev),
+              });
+              await onHydratedCallback?.();
+            }
+          } catch (err) {
+            console.warn('Falha ao processar atualização remota adiada:', err);
+          }
+        })();
       }
     }
   })();
@@ -1164,6 +1239,10 @@ async function puxarColecoesParaDexie(
 ): Promise<void> {
   if (colecoes.length === 0) return;
 
+  const cfgLocalAntes = colecoes.includes('appConfig')
+    ? await db.configuracoes.get('default')
+    : undefined;
+
   const resultados = await Promise.all(
     colecoes.map(async (col) => ({
       colecao: col,
@@ -1178,8 +1257,29 @@ async function puxarColecoesParaDexie(
         const tabela = obterTabelaDexie(colecao);
         await tabela.clear();
         if (registros.length > 0) {
+          const registrosFinais =
+            colecao === 'appConfig' && cfgLocalAntes
+              ? registros.map((reg) => {
+                  const cfgRemoto = reg as unknown as ConfiguracaoUsuario;
+                  return {
+                    ...cfgRemoto,
+                    preferencias: {
+                      ...cfgRemoto.preferencias,
+                      sidebarPrincipalRecolhida:
+                        cfgLocalAntes.preferencias.sidebarPrincipalRecolhida,
+                      sidebarPrincipalLargura:
+                        cfgLocalAntes.preferencias.sidebarPrincipalLargura,
+                      sidebarLeitorAberta: cfgLocalAntes.preferencias.sidebarLeitorAberta,
+                      sidebarLeitorLargura: cfgLocalAntes.preferencias.sidebarLeitorLargura,
+                      painelNotasAberto: cfgLocalAntes.preferencias.painelNotasAberto,
+                      painelNotasLargura: cfgLocalAntes.preferencias.painelNotasLargura,
+                      modoFocoTotal: cfgLocalAntes.preferencias.modoFocoTotal,
+                    },
+                  };
+                })
+              : registros;
           // @ts-expect-error Union of Dexie tables shares bulkPut shape
-          await tabela.bulkPut(registros);
+          await tabela.bulkPut(registrosFinais);
         }
       }
     });
@@ -1238,7 +1338,6 @@ function anexarListenerTempoReal(uid: string): void {
     unsubProfileSnapshot = null;
   }
 
-  const userPath = `users/${uid}`;
   const ref = doc(firestoreDb, 'users', uid);
   const deviceId = obterOuGerarDeviceId();
   let primeiroSnapshot = true;
@@ -1259,19 +1358,32 @@ function anexarListenerTempoReal(uid: string): void {
       const remoteDeviceId =
         typeof data.syncDeviceId === 'string' ? data.syncDeviceId : '';
 
-      if (
-        remoteDeviceId === deviceId &&
-        remoteStudyRev <= revisoesLocais.studyRev &&
-        remoteContentRev <= revisoesLocais.contentRev
-      ) {
+      const knownLocalRevs: RevisoesSinc = {
+        studyRev: Math.max(revisoesLocais.studyRev, revisoesEmVoo?.studyRev ?? 0),
+        contentRev: Math.max(revisoesLocais.contentRev, revisoesEmVoo?.contentRev ?? 0),
+      };
+
+      const decisao = deveProcessarSnapshotRemoto({
+        snapHasPendingWrites: snap.metadata.hasPendingWrites,
+        remoteDeviceId,
+        localDeviceId: deviceId,
+        remoteRevs: { studyRev: remoteStudyRev, contentRev: remoteContentRev },
+        knownLocalRevs,
+        hasLocalPendingWork:
+          filaMutacoes.size > 0 || flushEmAndamento !== null || debounceTimer !== null,
+      });
+
+      if (decisao.adiarPosFlush) {
+        pullPendentePosFlush = true;
         return;
       }
+      if (!decisao.processar) return;
 
       const colecoesParaPuxar: ColecaoNuvemNome[] = [];
-      if (remoteStudyRev > revisoesLocais.studyRev) {
+      if (decisao.pullStudy) {
         colecoesParaPuxar.push(...COLECOES_ESTUDO);
       }
-      if (remoteContentRev > revisoesLocais.contentRev) {
+      if (decisao.pullContent) {
         colecoesParaPuxar.push(...COLECOES_CONTEUDO);
       }
 
@@ -1291,7 +1403,7 @@ function anexarListenerTempoReal(uid: string): void {
       })();
     },
     (error) => {
-      handleFirestoreError(error, OperationType.GET, userPath);
+      console.warn('Listener de sincronização em tempo real falhou:', error);
     }
   );
 }
@@ -1406,6 +1518,8 @@ export async function desconectarSincronizacaoConta(opcoes?: {
   filaMutacoes.clear();
   remoteCreatedAtMap.clear();
   remoteCreatedInSessionPendingTs.clear();
+  revisoesEmVoo = null;
+  pullPendentePosFlush = false;
   activeUid = null;
 
   if (opcoes?.limparDadosLocais) {

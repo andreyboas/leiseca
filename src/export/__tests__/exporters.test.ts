@@ -111,6 +111,7 @@ vi.mock('jspdf', () => {
 });
 
 import {
+  gerarNomeArquivoExportacao,
   gerarPdfEsquematizado,
   obterTextoAnotacaoPreservandoQuebras,
   prepararDadosExportacao,
@@ -543,5 +544,33 @@ describe('Exportação em PDF em 2 colunas e preservação de quebras', () => {
     const titulo = registrosPdf.chamadasText.find((c) => c.texto.includes('Constituição Federal'));
     expect(titulo).toBeDefined();
     expect(titulo!.y).toBeGreaterThan(subtituloCaderno!.y);
+  });
+
+  it('gera nomes de arquivos exportados com o nome do documento seguido de Lei Seca', () => {
+    expect(
+      gerarNomeArquivoExportacao(
+        { nome: 'Constituição Federal de 1988', sigla: 'CF/88' },
+        'pdf'
+      )
+    ).toBe('Constituição Federal de 1988 - Lei Seca.pdf');
+
+    expect(
+      gerarNomeArquivoExportacao(
+        { nome: 'Código de Processo Civil', sigla: 'CPC' },
+        'docx'
+      )
+    ).toBe('Código de Processo Civil - Lei Seca.docx');
+
+    expect(
+      gerarNomeArquivoExportacao({ nome: 'Código Penal', sigla: 'CP' }, 'markdown')
+    ).toBe('Código Penal - Lei Seca.md');
+
+    expect(
+      gerarNomeArquivoExportacao(
+        { nome: 'Código Penal', sigla: 'CP' },
+        'json',
+        '2026-11-29'
+      )
+    ).toBe('Backup Completo (2026-11-29) - Lei Seca.json');
   });
 });

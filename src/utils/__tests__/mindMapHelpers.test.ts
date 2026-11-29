@@ -73,6 +73,7 @@ import {
   criarMapaMentalModelo,
   estimarDimensoesNo,
   gerarMapaDeCodigo,
+  gerarNomeArquivoMapaMental,
   gerarPdfMapaMental,
   organizarLayoutMapaMental,
   sugerirPosicaoFilho,
@@ -341,5 +342,15 @@ describe('Utilitários de Mapas Mentais', () => {
     expect(titulo!.align).toBe('center');
     expect(titulo!.x).toBeCloseTo(841.89 / 2, 1);
     expect(titulo!.y - (logo.y + logo.h)).toBeGreaterThanOrEqual(28);
+  });
+
+  it('gera nome do arquivo de mapa mental em PNG e PDF terminando com Lei Seca', () => {
+    expect(gerarNomeArquivoMapaMental('Controle de Constitucionalidade', 'pdf')).toBe(
+      'Controle de Constitucionalidade - Lei Seca.pdf'
+    );
+    expect(gerarNomeArquivoMapaMental('Direitos e Garantias', 'png')).toBe(
+      'Direitos e Garantias - Lei Seca.png'
+    );
+    expect(gerarNomeArquivoMapaMental('', 'pdf')).toBe('Mapa Mental - Lei Seca.pdf');
   });
 });

@@ -15,7 +15,7 @@ import type {
   NoMapaMental,
   TemaLeitura,
 } from '@/src/types/domain';
-import { sanitizarNomeArquivo } from '@/src/utils/security';
+import { formatarNomeArquivoLeiSeca, sanitizarNomeArquivo } from '@/src/utils/security';
 import { formatarDataBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
 
 export interface EstiloCorNo {
@@ -1015,6 +1015,13 @@ function acionarDownloadBlob(blob: Blob, nomeArquivo: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function gerarNomeArquivoMapaMental(
+  titulo: string | null | undefined,
+  formato: 'png' | 'pdf'
+): string {
+  return formatarNomeArquivoLeiSeca(titulo, formato, 'Mapa Mental');
+}
+
 export async function exportarMapaMentalComoPng(
   mapa: MapaMental,
   tema: TemaLeitura = 'claro'
@@ -1032,8 +1039,7 @@ export async function exportarMapaMentalComoPng(
     render.canvas.toBlob((b) => resolve(b), 'image/png')
   );
   if (!blob) return;
-  const slug = mapa.titulo.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'mapa_mental';
-  acionarDownloadBlob(blob, `${slug}.png`);
+  acionarDownloadBlob(blob, gerarNomeArquivoMapaMental(mapa.titulo, 'png'));
 }
 
 export function gerarPdfMapaMental(
@@ -1170,7 +1176,5 @@ export async function exportarMapaMentalComoPdf(mapa: MapaMental): Promise<void>
   if (mapa.nos.length === 0) return;
   const cabecalhoImagem = await carregarImagemCabecalhoPdf();
   const blob = gerarPdfMapaMental(mapa, cabecalhoImagem);
-  const slug = mapa.titulo.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'mapa_mental';
-  const dataStr = new Date().toISOString().slice(0, 10);
-  acionarDownloadBlob(blob, `leiseca_mapa_${slug}_${dataStr}.pdf`);
+  acionarDownloadBlob(blob, gerarNomeArquivoMapaMental(mapa.titulo, 'pdf'));
 }

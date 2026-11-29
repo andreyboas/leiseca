@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth';
 import {
   auth,
+  garantirPersistenciaAuth,
   googleProvider,
   type PerfilUsuarioFirestore,
   sincronizarPerfilUsuario,
@@ -47,53 +48,93 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [perfil, setPerfil] = useState<PerfilUsuarioFirestore | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  const sincronizarSeVerificado = useCallback(async (u: User | null) => {
-    if (!u || !u.emailVerified) {
-      setPerfil(null);
-      await desconectarSincronizacaoConta({ limparDadosLocais: false });
-      return;
-    }
-    try {
-      const p = await sincronizarPerfilUsuario(u);
-      setPerfil(p);
-      await inicializarSincronizacaoConta(u, {
-        remoteRevs: {
-          studyRev: p?.syncStudyRev ?? 0,
-          contentRev: p?.syncContentRev ?? 0,
-        },
-        onHydrated: () => useLeiSecaStore.getState().recarregarDoBanco(),
-      });
-      await useLeiSecaStore.getState().sincronizarPreferenciasUsuario(
-        p
-          ? {
-              escalaFonteInterface: p.escalaFonteInterface,
-              tamanhoFonteLeitor: p.tamanhoFonteLeitor,
-            }
-          : undefined
-      );
-    } catch (err) {
-      console.warn('Falha ao sincronizar conta no Firestore:', err);
-    }
-  }, []);
+  const authSeqRef = useRef(0);
+  const saindoRef = useRef(false);
+  const syncEmAndamentoRef = useRef<{ uid: string; promise: Promise<void> } | null>(null);
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (usuario) => {
-      setUser(usuario);
-      const verificado = Boolean(usuario?.emailVerified);
-      setEmailVerificado(verificado);
-      if (usuario && verificado) {
-        await sincronizarSeVerificado(usuario);
-      } else {
+  const sincronizarSeVerificado = useCallback(async (u: User | null) => {
+    if (!u || !u.emailVerified || saindoRef.current) {
+      if (!saindoRef.current) {
         setPerfil(null);
         await desconectarSincronizacaoConta({ limparDadosLocais: false });
       }
-      setAuthReady(true);
+      return;
+    }
+
+    if (syncEmAndamentoRef.current?.uid === u.uid) {
+      return syncEmAndamentoRef.current.promise;
+    }
+
+    const promessa = (async () => {
+      try {
+        const p = await sincronizarPerfilUsuario(u);
+        if (saindoRef.current || auth.currentUser?.uid !== u.uid) return;
+        setPerfil(p);
+        await inicializarSincronizacaoConta(u, {
+          remoteRevs: {
+            studyRev: p?.syncStudyRev ?? 0,
+            contentRev: p?.syncContentRev ?? 0,
+          },
+          onHydrated: () => useLeiSecaStore.getState().recarregarDoBanco(),
+        });
+        if (saindoRef.current || auth.currentUser?.uid !== u.uid) return;
+        await useLeiSecaStore.getState().sincronizarPreferenciasUsuario(
+          p
+            ? {
+                escalaFonteInterface: p.escalaFonteInterface,
+                tamanhoFonteLeitor: p.tamanhoFonteLeitor,
+              }
+            : undefined
+        );
+      } catch (err) {
+        console.warn('Falha ao sincronizar conta no Firestore:', err);
+      } finally {
+        if (syncEmAndamentoRef.current?.uid === u.uid) {
+          syncEmAndamentoRef.current = null;
+        }
+      }
+    })();
+
+    syncEmAndamentoRef.current = { uid: u.uid, promise: promessa };
+    return promessa;
+  }, []);
+
+  useEffect(() => {
+    let ativo = true;
+    const unsub = onAuthStateChanged(auth, async (usuario) => {
+      const seq = ++authSeqRef.current;
+      await garantirPersistenciaAuth();
+      if (!ativo || seq !== authSeqRef.current) return;
+
+      if (saindoRef.current && usuario) {
+        return;
+      }
+
+      setUser(usuario);
+      const verificado = Boolean(usuario?.emailVerified);
+      setEmailVerificado(verificado);
+
+      if (usuario && verificado) {
+        await sincronizarSeVerificado(usuario);
+      } else {
+        if (seq !== authSeqRef.current) return;
+        setPerfil(null);
+        await desconectarSincronizacaoConta({ limparDadosLocais: false });
+      }
+
+      if (ativo && seq === authSeqRef.current) {
+        setAuthReady(true);
+      }
     });
 
-    return () => unsub();
+    return () => {
+      ativo = false;
+      unsub();
+    };
   }, [sincronizarSeVerificado]);
 
   const entrarComGoogle = useCallback(async () => {
+    await garantirPersistenciaAuth();
     const cred = await signInWithPopup(auth, googleProvider);
     setUser(cred.user);
     setEmailVerificado(Boolean(cred.user.emailVerified));
@@ -102,6 +143,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const entrarComEmail = useCallback(
     async (email: string, senha: string) => {
+      await garantirPersistenciaAuth();
       const cred = await signInWithEmailAndPassword(auth, email.trim(), senha);
       if (!cred.user.emailVerified) {
         await cred.user.reload();
@@ -120,6 +162,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const criarContaComEmail = useCallback(
     async (nome: string, email: string, senha: string) => {
+      await garantirPersistenciaAuth();
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), senha);
       const nomeLimpo = nome.trim();
       if (nomeLimpo) {
@@ -169,13 +212,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const sair = useCallback(async () => {
-    await desconectarSincronizacaoConta({ limparDadosLocais: true });
-    await signOut(auth);
-    setUser(null);
-    setEmailVerificado(false);
-    setPerfil(null);
-    useLeiSecaStore.getState().resetarEstadoSessao();
-    aplicarTamanhoFonteNoDocumento();
+    if (saindoRef.current) return;
+    saindoRef.current = true;
+    try {
+      await desconectarSincronizacaoConta({ limparDadosLocais: true });
+      await signOut(auth);
+      setUser(null);
+      setEmailVerificado(false);
+      setPerfil(null);
+      useLeiSecaStore.getState().resetarEstadoSessao();
+      aplicarTamanhoFonteNoDocumento();
+    } finally {
+      saindoRef.current = false;
+    }
   }, []);
 
   return (

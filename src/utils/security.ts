@@ -363,6 +363,36 @@ export function sanitizarNomeArquivo(nome: string, maxLen = 140): string {
   return (limpo || 'arquivo').slice(0, maxLen);
 }
 
+export function formatarNomeArquivoLeiSeca(
+  nomeBase: string | null | undefined,
+  extensao: string,
+  fallback = 'Documento'
+): string {
+  const extLimpa = extensao.replace(/^\.+/, '').trim().toLowerCase() || 'txt';
+  const sufixo = ` - Lei Seca.${extLimpa}`;
+  const maxBase = Math.max(16, 140 - sufixo.length);
+
+  const bruto = (nomeBase || '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\\/<>:"|?*]+/g, ' ')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const semExtensaoDuplicada = bruto.replace(new RegExp(`\\.${extLimpa}$`, 'i'), '').trim();
+  const semSufixoDuplicado = semExtensaoDuplicada
+    .replace(/\s*[-–—]\s*lei\s+seca$/i, '')
+    .trim();
+
+  const limpo = (semSufixoDuplicado || fallback)
+    .replace(/^[\s.\-]+|[\s.\-]+$/g, '')
+    .slice(0, maxBase)
+    .trim();
+
+  const baseFinal = limpo || fallback;
+  return sanitizarNomeArquivo(`${baseFinal}${sufixo}`, 140);
+}
+
 export function validarAssinaturaArquivo(
   buffer: ArrayBuffer,
   extensao: 'pdf' | 'docx' | 'txt',

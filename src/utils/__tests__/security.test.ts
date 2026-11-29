@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   escaparCelulaCsvSegura,
   extrairTextoDeHtmlSeguro,
+  formatarNomeArquivoLeiSeca,
   parsearHtmlSeguroParaNos,
   parseJsonSeguro,
   sanitizarHtmlSeguro,
@@ -95,6 +96,21 @@ describe('Suíte de Segurança — Validação de Uploads e Traversal', () => {
     expect(sanitizarNomeArquivo('../../etc/passwd')).toBe('passwd');
     expect(sanitizarNomeArquivo('..\\..\\windows\\system32\\cmd.exe')).toBe('cmd.exe');
     expect(sanitizarNomeArquivo('codigo\x00penal?.pdf')).toBe('codigopenal_.pdf');
+  });
+
+  it('formata nomes de arquivos exportados com o nome correto e sufixo Lei Seca sem duplicar', () => {
+    expect(formatarNomeArquivoLeiSeca('Constituição Federal', 'pdf')).toBe(
+      'Constituição Federal - Lei Seca.pdf'
+    );
+    expect(formatarNomeArquivoLeiSeca('Código Penal: Parte Geral?.docx', 'docx')).toBe(
+      'Código Penal Parte Geral - Lei Seca.docx'
+    );
+    expect(formatarNomeArquivoLeiSeca('Código Civil - Lei Seca', 'md')).toBe(
+      'Código Civil - Lei Seca.md'
+    );
+    const longo = formatarNomeArquivoLeiSeca('A'.repeat(200), 'pdf');
+    expect(longo.length).toBeLessThanOrEqual(140);
+    expect(longo.endsWith(' - Lei Seca.pdf')).toBe(true);
   });
 });
 
