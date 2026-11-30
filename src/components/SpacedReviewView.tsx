@@ -4,7 +4,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { BookLoader } from '@/src/components/BookLoader';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
-import { formatarDataBR, formatarIntervaloDias, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
+import {
+  formatarDataBR,
+  formatarIntervaloDias,
+  formatarRotuloUnidade,
+  obterCorTagSegura,
+} from '@/src/utils/studyHelpers';
 
 export const SpacedReviewView: React.FC = () => {
   const { registrarRevisaoEspacada, abrirArtigoNoLeitor, mostrarToast } = useLeiSecaStore();
@@ -16,6 +21,7 @@ export const SpacedReviewView: React.FC = () => {
   );
   const codigosRaw = useLiveQuery(() => db.codigos.toArray(), []);
   const artigosRaw = useLiveQuery(() => db.artigos.toArray(), []);
+  const tagsUsuario = useLiveQuery(() => db.tags.toArray(), []) || [];
 
   const progressos = progressosRaw || [];
   const codigos = codigosRaw || [];
@@ -23,6 +29,10 @@ export const SpacedReviewView: React.FC = () => {
 
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
   const mapaArtigos = useMemo(() => new Map(artigos.map((a) => [a.id, a])), [artigos]);
+  const mapaTags = useMemo(
+    () => new Map(tagsUsuario.map((t) => [t.nome.trim().toLowerCase(), t])),
+    [tagsUsuario]
+  );
 
   const agora = Date.now();
   const { pendentesHoje, futuras } = useMemo(() => {
@@ -55,7 +65,7 @@ export const SpacedReviewView: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-8 space-y-8">
+    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
           Revisão Espaçada
@@ -97,7 +107,7 @@ export const SpacedReviewView: React.FC = () => {
                   className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
                       <span className="text-sm font-semibold text-[var(--text-primary)] font-mono-tabular">
                         {cod?.sigla || 'Doc'} · {formatarRotuloUnidade(art, { curto: true })}
                       </span>
@@ -107,6 +117,22 @@ export const SpacedReviewView: React.FC = () => {
                           <span>{art.epigrafe}</span>
                         </>
                       )}
+                      {(art.tags?.length || 0) > 0 &&
+                        art.tags!.map((nomeTag) => {
+                          const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                          return (
+                            <span
+                              key={nomeTag}
+                              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                            >
+                              <span
+                                className="h-1.5 w-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                              />
+                              #{nomeTag}
+                            </span>
+                          );
+                        })}
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">
                         Ciclo atual: {formatarIntervaloDias(prog.repeticoes)}

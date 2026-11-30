@@ -1,6 +1,10 @@
-import { Bold, Italic, List, ListOrdered, Plus, Trash2, X } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import { Bold, Check, Italic, List, ListOrdered, Plus, Tag as TagIcon, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '@/src/db/database';
+import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import { extrairTextoDeHtmlSeguro, sanitizarHtmlSeguro } from '@/src/utils/security';
+import { MAX_TAGS_USUARIO, obterCorTagSegura } from '@/src/utils/studyHelpers';
 
 interface RichNoteEditorProps {
   conteudoInicialHtml: string;
@@ -29,9 +33,16 @@ export const RichNoteEditor: React.FC<RichNoteEditorProps> = ({
   autosave = false,
 }) => {
   const editorRef = useRef<HTMLDivElement>(null);
+  const { navegarPara, definirAbaConfiguracoes } = useLeiSecaStore();
+  const tagsGerenciadas = useLiveQuery(() => db.tags.orderBy('nome').toArray(), []) ?? [];
+  const mapaTagsGerenciadas = useMemo(
+    () => new Map(tagsGerenciadas.map((t) => [t.nome.trim().toLowerCase(), t])),
+    [tagsGerenciadas]
+  );
   const [jurisprudencia, setJurisprudencia] = useState(jurisprudenciaInicial);
   const [tags, setTags] = useState<string[]>(tagsIniciais);
   const [novaTag, setNovaTag] = useState('');
+  const [avisoLimiteTag, setAvisoLimiteTag] = useState(false);
   const [statusSalvo, setStatusSalvo] = useState<'ocioso' | 'salvando' | 'salvo'>('ocioso');
 
   useEffect(() => {
@@ -89,39 +100,51 @@ export const RichNoteEditor: React.FC<RichNoteEditorProps> = ({
     }, 550);
   };
 
+  const persistirTagsAutosave = (atualizadas: string[]) => {
+    if (!autosave) return;
+    const html = sanitizarHtmlSeguro(editorRef.current?.innerHTML || '');
+    void onSalvar({
+      conteudoHtml: html,
+      conteudoTexto: extrairTexto(html),
+      jurisprudencia: jurisprudencia.trim() || undefined,
+      tags: atualizadas,
+    });
+  };
+
+  const alternarTagGerenciada = (nomeTag: string) => {
+    setAvisoLimiteTag(false);
+    const jaTem = tags.some((t) => t.toLowerCase() === nomeTag.toLowerCase());
+    const atualizadas = jaTem
+      ? tags.filter((t) => t.toLowerCase() !== nomeTag.toLowerCase())
+      : [...tags, nomeTag].slice(0, MAX_TAGS_USUARIO);
+    setTags(atualizadas);
+    persistirTagsAutosave(atualizadas);
+  };
+
   const adicionarTag = () => {
-    const limpa = novaTag.trim();
+    const limpa = novaTag.trim().slice(0, 40);
     if (!limpa) return;
+    setAvisoLimiteTag(false);
+    const ehTagNova = !mapaTagsGerenciadas.has(limpa.toLowerCase());
+    if (ehTagNova && tagsGerenciadas.length >= MAX_TAGS_USUARIO) {
+      setAvisoLimiteTag(true);
+      return;
+    }
     if (!tags.some((t) => t.toLowerCase() === limpa.toLowerCase())) {
-      const atualizadas = [...tags, limpa];
+      const atualizadas = [...tags, limpa].slice(0, MAX_TAGS_USUARIO);
       setTags(atualizadas);
       setNovaTag('');
-      if (autosave) {
-        const html = sanitizarHtmlSeguro(editorRef.current?.innerHTML || '');
-        onSalvar({
-          conteudoHtml: html,
-          conteudoTexto: extrairTexto(html),
-          jurisprudencia: jurisprudencia.trim() || undefined,
-          tags: atualizadas,
-        });
-      }
+      persistirTagsAutosave(atualizadas);
     } else {
       setNovaTag('');
     }
   };
 
   const removerTag = (t: string) => {
+    setAvisoLimiteTag(false);
     const atualizadas = tags.filter((x) => x !== t);
     setTags(atualizadas);
-    if (autosave) {
-      const html = sanitizarHtmlSeguro(editorRef.current?.innerHTML || '');
-      onSalvar({
-        conteudoHtml: html,
-        conteudoTexto: extrairTexto(html),
-        jurisprudencia: jurisprudencia.trim() || undefined,
-        tags: atualizadas,
-      });
-    }
+    persistirTagsAutosave(atualizadas);
   };
 
   const handleSalvarManual = async (e: React.FormEvent) => {
@@ -220,32 +243,75 @@ export const RichNoteEditor: React.FC<RichNoteEditorProps> = ({
       </div>
 
       <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {tags.map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => removerTag(tag)}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-              title="Remover tag"
-            >
-              <span>#{tag}</span>
-              <X className="h-2.5 w-2.5" aria-hidden="true" />
-            </button>
-          ))}
-        </div>
+        {tagsGerenciadas.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {tagsGerenciadas.map((tGer) => {
+              const ativa = tags.some(
+                (t) => t.trim().toLowerCase() === tGer.nome.trim().toLowerCase()
+              );
+              return (
+                <button
+                  key={tGer.id}
+                  type="button"
+                  onClick={() => alternarTagGerenciada(tGer.nome)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors cursor-pointer ${
+                    ativa
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-medium text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                  title={ativa ? `Remover #${tGer.nome}` : `Aplicar #${tGer.nome}`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                  />
+                  <span>#{tGer.nome}</span>
+                  {ativa && <Check className="h-2.5 w-2.5 text-[var(--accent-primary)]" aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {tags.some((t) => !mapaTagsGerenciadas.has(t.trim().toLowerCase())) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {tags
+              .filter((t) => !mapaTagsGerenciadas.has(t.trim().toLowerCase()))
+              .map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => removerTag(tag)}
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  title="Remover tag"
+                >
+                  <span>#{tag}</span>
+                  <X className="h-2.5 w-2.5" aria-hidden="true" />
+                </button>
+              ))}
+          </div>
+        )}
+
         <div className="flex gap-1.5">
           <input
             type="text"
+            maxLength={40}
             value={novaTag}
-            onChange={(e) => setNovaTag(e.target.value)}
+            onChange={(e) => {
+              setNovaTag(e.target.value);
+              if (avisoLimiteTag) setAvisoLimiteTag(false);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 adicionarTag();
               }
             }}
-            placeholder="Adicionar tag (ex: prova OAB, revisar)"
+            placeholder={
+              tagsGerenciadas.length >= MAX_TAGS_USUARIO
+                ? 'Limite de 5 tags atingido (selecione acima)'
+                : 'Nova tag (ex: prova OAB, revisar)'
+            }
             className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           <button
@@ -257,6 +323,23 @@ export const RichNoteEditor: React.FC<RichNoteEditorProps> = ({
             Tag
           </button>
         </div>
+
+        {avisoLimiteTag && (
+          <p className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-amber-700 dark:text-amber-300">
+            <span>Limite de {MAX_TAGS_USUARIO} tags atingido.</span>
+            <button
+              type="button"
+              onClick={() => {
+                definirAbaConfiguracoes('tags');
+                navegarPara('configuracoes');
+              }}
+              className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+            >
+              <TagIcon className="h-3 w-3" aria-hidden="true" />
+              Gerenciar tags
+            </button>
+          </p>
+        )}
       </div>
 
       <div className="flex items-center justify-between pt-1">

@@ -18,6 +18,7 @@ import {
   Redo2,
   Search,
   SlidersHorizontal,
+  Tag as TagIcon,
   Trash2,
   Undo2,
   Unlink,
@@ -52,7 +53,7 @@ import {
   organizarLayoutMapaMental,
   sugerirPosicaoFilho,
 } from '@/src/utils/mindMapHelpers';
-import { formatarDataBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
+import { formatarDataBR, formatarRotuloUnidade, MAX_TAGS_USUARIO, obterCorTagSegura } from '@/src/utils/studyHelpers';
 
 interface SnapshotMapa {
   nos: NoMapaMental[];
@@ -60,7 +61,14 @@ interface SnapshotMapa {
 }
 
 export const MindMapsView: React.FC = () => {
-  const { configuracao, mostrarToast, abrirArtigoNoLeitor } = useLeiSecaStore();
+  const {
+    configuracao,
+    mostrarToast,
+    abrirArtigoNoLeitor,
+    alternarTagMapaMental,
+    definirAbaConfiguracoes,
+    navegarPara,
+  } = useLeiSecaStore();
   const tema = configuracao.preferencias.tema;
 
   const mapasRaw = useLiveQuery(
@@ -68,12 +76,17 @@ export const MindMapsView: React.FC = () => {
     []
   );
   const codigosRaw = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []);
+  const tagsRaw = useLiveQuery(() => db.tags.orderBy('nome').toArray(), []);
   const mapas = mapasRaw || [];
   const codigos = codigosRaw || [];
+  const tagsUsuario = tagsRaw || [];
 
   const [mapaAtivoId, setMapaAtivoId] = useState<string | null>(null);
   const [buscaLista, setBuscaLista] = useState('');
   const [filtroCodigoId, setFiltroCodigoId] = useState<string>('todos');
+  const [filtroTag, setFiltroTag] = useState<string>('todas');
+  const [tagMenuMapaId, setTagMenuMapaId] = useState<string | null>(null);
+  const [tagMenuEditorAberto, setTagMenuEditorAberto] = useState(false);
   const [confirmarExclusaoMapaId, setConfirmarExclusaoMapaId] = useState<string | null>(null);
 
   // Modal de criação / geração a partir de código
@@ -129,6 +142,19 @@ export const MindMapsView: React.FC = () => {
   >(null);
 
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
+  const mapaTags = useMemo(
+    () => new Map(tagsUsuario.map((t) => [t.nome.trim().toLowerCase(), t])),
+    [tagsUsuario]
+  );
+
+  useEffect(() => {
+    if (
+      filtroTag !== 'todas' &&
+      !tagsUsuario.some((t) => t.nome.toLowerCase() === filtroTag.toLowerCase())
+    ) {
+      setFiltroTag('todas');
+    }
+  }, [filtroTag, tagsUsuario]);
 
   useEffect(() => {
     if (!codigoNovoMapaId && codigos.length > 0) {
@@ -165,14 +191,21 @@ export const MindMapsView: React.FC = () => {
     const q = buscaLista.trim().toLowerCase();
     return mapas.filter((m) => {
       if (filtroCodigoId !== 'todos' && m.codigoId !== filtroCodigoId) return false;
+      if (
+        filtroTag !== 'todas' &&
+        !(m.tags || []).some((t) => t.trim().toLowerCase() === filtroTag.toLowerCase())
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         m.titulo.toLowerCase().includes(q) ||
         (m.descricao || '').toLowerCase().includes(q) ||
+        (m.tags || []).some((t) => t.toLowerCase().includes(q)) ||
         m.nos.some((n) => n.titulo.toLowerCase().includes(q))
       );
     });
-  }, [mapas, buscaLista, filtroCodigoId]);
+  }, [mapas, buscaLista, filtroCodigoId, filtroTag]);
 
   const agendarPersistencia = useCallback((mapa: MapaMental) => {
     if (persistirTimerRef.current) {
@@ -793,7 +826,7 @@ export const MindMapsView: React.FC = () => {
   // MODO 1: GALERIA DE MAPAS MENTAIS
   // =========================================================================
   if (!mapaEdicao) {
-    if (mapasRaw === undefined || codigosRaw === undefined) {
+    if (mapasRaw === undefined || codigosRaw === undefined || tagsRaw === undefined) {
       return (
         <div className="flex min-h-[60vh] items-center justify-center px-4">
           <BookLoader size="md" mostrarTexto texto="Carregando mapas mentais…" />
@@ -802,7 +835,7 @@ export const MindMapsView: React.FC = () => {
     }
 
     return (
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 space-y-6">
+      <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
@@ -844,8 +877,8 @@ export const MindMapsView: React.FC = () => {
         </div>
 
         {/* Barra de busca e filtro */}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
+        <div className="flex flex-col sm:flex-row flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[220px]">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
               aria-hidden="true"
@@ -854,7 +887,7 @@ export const MindMapsView: React.FC = () => {
               type="text"
               value={buscaLista}
               onChange={(e) => setBuscaLista(e.target.value)}
-              placeholder="Buscar mapa mental por título ou tópico..."
+              placeholder="Buscar mapa mental por título, tópico ou tag..."
               className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/30"
             />
           </div>
@@ -873,6 +906,30 @@ export const MindMapsView: React.FC = () => {
               ))}
             </select>
           )}
+          <select
+            value={filtroTag}
+            onChange={(e) => setFiltroTag(e.target.value)}
+            aria-label="Filtrar mapas por tag"
+            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)]"
+          >
+            <option value="todas">Todas as tags</option>
+            {tagsUsuario.map((t) => (
+              <option key={t.id} value={t.nome}>
+                #{t.nome}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              definirAbaConfiguracoes('tags');
+              navegarPara('configuracoes');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+          >
+            <TagIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            Gerenciar tags ({tagsUsuario.length}/{MAX_TAGS_USUARIO})
+          </button>
         </div>
 
         {/* Lista / Estado Vazio */}
@@ -919,9 +976,11 @@ export const MindMapsView: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {mapasFiltrados.map((mapa) => {
               const cod = mapa.codigoId ? mapaCodigos.get(mapa.codigoId) : null;
+              const tagsMapa = Array.isArray(mapa.tags) ? mapa.tags : [];
+              const editandoTagsMapa = tagMenuMapaId === mapa.id;
               return (
                 <div
                   key={mapa.id}
@@ -950,6 +1009,79 @@ export const MindMapsView: React.FC = () => {
                       {' · '}
                       {formatarDataBR(mapa.atualizadoEm)}
                     </p>
+                    {tagsMapa.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {tagsMapa.map((nomeTag) => {
+                          const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                          return (
+                            <span
+                              key={nomeTag}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                            >
+                              <span
+                                className="h-1.5 w-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                              />
+                              #{nomeTag}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {editandoTagsMapa && (
+                      <div className="mt-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                            Tags do mapa
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              definirAbaConfiguracoes('tags');
+                              navegarPara('configuracoes');
+                            }}
+                            className="text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                          >
+                            Gerenciar ({tagsUsuario.length}/{MAX_TAGS_USUARIO})
+                          </button>
+                        </div>
+                        {tagsUsuario.length === 0 ? (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            Crie até {MAX_TAGS_USUARIO} tags nas Configurações para vincular aqui.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {tagsUsuario.map((tGer) => {
+                              const ativa = tagsMapa.some(
+                                (t) => t.trim().toLowerCase() === tGer.nome.trim().toLowerCase()
+                              );
+                              return (
+                                <button
+                                  key={tGer.id}
+                                  type="button"
+                                  onClick={() => void alternarTagMapaMental(mapa.id, tGer.nome)}
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors cursor-pointer ${
+                                    ativa
+                                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-medium text-[var(--text-primary)]'
+                                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                                  }`}
+                                >
+                                  <span
+                                    className="h-2 w-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                                  />
+                                  <span>#{tGer.nome}</span>
+                                  {ativa && (
+                                    <Check className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
@@ -980,6 +1112,22 @@ export const MindMapsView: React.FC = () => {
                       </div>
                     ) : (
                       <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTagMenuMapaId(editandoTagsMapa ? null : mapa.id)
+                          }
+                          title="Salvar tags neste mapa"
+                          aria-label={`Tags de ${mapa.titulo}`}
+                          aria-expanded={editandoTagsMapa}
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg cursor-pointer ${
+                            editandoTagsMapa || tagsMapa.length > 0
+                              ? 'text-[var(--accent-primary)] bg-[var(--bg-subtle)]'
+                              : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <TagIcon className="h-3.5 w-3.5" />
+                        </button>
                         <button
                           type="button"
                           disabled={exportandoPdf || mapa.nos.length === 0}
@@ -1191,8 +1339,100 @@ export const MindMapsView: React.FC = () => {
               aplicarMudancaMapa((m) => ({ ...m, titulo: e.target.value }), false)
             }
             aria-label="Título do mapa mental"
-            className="min-w-[140px] max-w-[260px] truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-[var(--text-primary)] hover:border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:bg-[var(--bg-canvas)] focus:outline-none"
+            className="min-w-[140px] max-w-[240px] truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-[var(--text-primary)] hover:border-[var(--border-hairline)] focus:border-[var(--accent-primary)] focus:bg-[var(--bg-canvas)] focus:outline-none"
           />
+
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setTagMenuEditorAberto((v) => !v)}
+              title="Tags do mapa mental"
+              aria-expanded={tagMenuEditorAberto}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                tagMenuEditorAberto || (mapaEdicao.tags?.length || 0) > 0
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--text-primary)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+              }`}
+            >
+              <TagIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Tags</span>
+              {(mapaEdicao.tags?.length || 0) > 0 && (
+                <span className="font-mono-tabular text-[11px] text-[var(--accent-primary)]">
+                  ({mapaEdicao.tags?.length})
+                </span>
+              )}
+            </button>
+
+            {tagMenuEditorAberto && (
+              <div className="absolute left-0 top-full z-30 mt-1.5 w-64 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    Tags deste mapa
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTagMenuEditorAberto(false);
+                      definirAbaConfiguracoes('tags');
+                      navegarPara('configuracoes');
+                    }}
+                    className="text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    Gerenciar ({tagsUsuario.length}/{MAX_TAGS_USUARIO})
+                  </button>
+                </div>
+
+                {tagsUsuario.length === 0 ? (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Nenhuma tag criada ainda. Crie até {MAX_TAGS_USUARIO} tags nas Configurações.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {tagsUsuario.map((tGer) => {
+                      const atuais = Array.isArray(mapaEdicao.tags) ? mapaEdicao.tags : [];
+                      const ativa = atuais.some(
+                        (t) => t.trim().toLowerCase() === tGer.nome.trim().toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={tGer.id}
+                          type="button"
+                          onClick={() => {
+                            aplicarMudancaMapa((m) => {
+                              const prevTags = Array.isArray(m.tags) ? m.tags : [];
+                              const jaTem = prevTags.some(
+                                (t) => t.trim().toLowerCase() === tGer.nome.trim().toLowerCase()
+                              );
+                              const nextTags = jaTem
+                                ? prevTags.filter(
+                                    (t) => t.trim().toLowerCase() !== tGer.nome.trim().toLowerCase()
+                                  )
+                                : [...prevTags, tGer.nome].slice(0, MAX_TAGS_USUARIO);
+                              return { ...m, tags: nextTags };
+                            }, false);
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer ${
+                            ativa
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-medium text-[var(--text-primary)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                          }`}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full shrink-0"
+                            style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                          />
+                          <span>#{tGer.nome}</span>
+                          {ativa && (
+                            <Check className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Ferramentas centrais de construção */}

@@ -24,6 +24,7 @@ function criarArtigo(parcial: Partial<Artigo> & { id: string; numero: string }):
     epigrafe: parcial.epigrafe,
     blocos: parcial.blocos ?? [],
     textoIntegral: parcial.textoIntegral ?? `Texto do artigo ${parcial.numero}`,
+    tags: parcial.tags,
     favorito: parcial.favorito ?? false,
     atualizadoEm: parcial.atualizadoEm ?? 1000,
   };
@@ -152,11 +153,13 @@ describe('Biblioteca — Ranqueamento de artigos sem truncamento prematuro', () 
     const artTexto = criarArtigo({
       id: 'a3',
       numero: '99',
+      tags: ['Súmula Vinculante', 'Prioridade'],
       textoIntegral: 'Dispõe sobre execução provisória da pena.',
     });
 
     expect(pontuarArtigoParaBusca(artEpigrafe, 'homicidio')).toBe(3);
     expect(pontuarArtigoParaBusca(artProcesso, 'RE 123456')).toBe(3);
+    expect(pontuarArtigoParaBusca(artTexto, 'sumula vinculante')).toBe(3);
     expect(pontuarArtigoParaBusca(artTexto, 'execucao provisoria')).toBe(4);
     expect(pontuarArtigoParaBusca(artTexto, 'inexistente')).toBeNull();
   });
@@ -189,7 +192,7 @@ describe('Biblioteca — Pastas, subpastas e busca de códigos', () => {
     expect(Array.from(cicloDesc).sort()).toEqual(['p_ca', 'p_cb']);
   });
 
-  it('constrói o caminho completo da pasta e busca códigos por nome ou sigla sem acento', () => {
+  it('constrói o caminho completo da pasta e busca códigos por nome, sigla ou tag sem acento', () => {
     const p1 = criarPasta('p1', 'Vade Mecum');
     const p2 = criarPasta('p2', 'Direito Constitucional', 'p1');
     const mapa = new Map([p1, p2].map((p) => [p.id, p]));
@@ -197,9 +200,14 @@ describe('Biblioteca — Pastas, subpastas e busca de códigos', () => {
     expect(obterCaminhoPasta(mapa, 'p2')).toBe('Vade Mecum › Direito Constitucional');
     expect(obterCaminhoPasta(mapa, undefined)).toBe('');
 
-    const cod = criarCodigo('c1', 'Constituição da República Federativa', 'CF/88', 'p2');
+    const cod: Codigo = {
+      ...criarCodigo('c1', 'Constituição da República Federativa', 'CF/88', 'p2'),
+      tags: ['OAB 1ª Fase', 'Controle Concentrado'],
+    };
     expect(codigoCorrespondeBusca(cod, 'constituicao')).toBe(true);
     expect(codigoCorrespondeBusca(cod, 'cf/88')).toBe(true);
+    expect(codigoCorrespondeBusca(cod, 'controle concentrado')).toBe(true);
+    expect(codigoCorrespondeBusca(cod, 'oab 1ª fase')).toBe(true);
     expect(codigoCorrespondeBusca(cod, 'codigo penal')).toBe(false);
   });
 });

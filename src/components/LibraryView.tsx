@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   BookOpen,
+  Check,
   ChevronDown,
   ChevronRight,
   Download,
@@ -15,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Tag as TagIcon,
   Trash2,
   Upload,
   X,
@@ -35,9 +37,12 @@ import {
   obterPastasDescendentes,
 } from '@/src/utils/librarySearch';
 import {
+  CORES_SUGESTAO_TAG,
   formatarContagemUnidades,
   formatarDataBR,
   formatarRotuloUnidade,
+  MAX_TAGS_USUARIO,
+  obterCorTagSegura,
   ROTULOS_TIPO_DOCUMENTO,
 } from '@/src/utils/studyHelpers';
 
@@ -60,7 +65,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     moverPasta,
     moverCodigoParaPasta,
     excluirPasta,
+    alternarTagCodigo,
+    alternarTagColecao,
+    criarTag,
+    definirAbaConfiguracoes,
     navegarPara,
+    mostrarToast,
   } = useLeiSecaStore();
 
   const pastasRaw = useLiveQuery(() => db.pastas.orderBy('ordem').toArray(), []);
@@ -68,12 +78,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const progressosRaw = useLiveQuery(() => db.progressos.toArray(), []);
   const colecoesRaw = useLiveQuery(() => db.colecoes.toArray(), []);
   const artigosRaw = useLiveQuery(() => db.artigos.toArray(), []);
+  const tagsRaw = useLiveQuery(() => db.tags.orderBy('nome').toArray(), []);
 
   const pastas = pastasRaw || [];
   const codigos = codigosRaw || [];
   const progressos = progressosRaw || [];
   const colecoes = colecoesRaw || [];
   const artigos = artigosRaw || [];
+  const tagsUsuario = tagsRaw || [];
 
   const [pastaAtualId, setPastaAtualId] = useState<string | null>(null);
   const [pastasExpandidas, setPastasExpandidas] = useState<Record<string, boolean>>({});
@@ -81,6 +93,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const [buscaBiblioteca, setBuscaBiblioteca] = useState('');
   const [escopoBusca, setEscopoBusca] = useState<'toda' | 'pasta'>('toda');
+  const [filtroTag, setFiltroTag] = useState<string>('todas');
 
   const [codigoArtigosAbertosId, setCodigoArtigosAbertosId] = useState<string | null>(null);
   const [filtroArtigoCard, setFiltroArtigoCard] = useState('');
@@ -94,6 +107,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [confirmandoExclusaoId, setConfirmandoExclusaoId] = useState<string | null>(null);
   const [confirmandoExclusaoPastaId, setConfirmandoExclusaoPastaId] = useState<string | null>(null);
   const [movendoCodigoId, setMovendoCodigoId] = useState<string | null>(null);
+  const [tagMenuCodigoId, setTagMenuCodigoId] = useState<string | null>(null);
+  const [novaTagInlineNome, setNovaTagInlineNome] = useState('');
+  const [criandoTagInline, setCriandoTagInline] = useState(false);
+  const [tagMenuColecaoId, setTagMenuColecaoId] = useState<string | null>(null);
   const [atualizandoSenadoId, setAtualizandoSenadoId] = useState<string | null>(null);
   const [dropAlvoId, setDropAlvoId] = useState<string | null>(null);
 
@@ -118,6 +135,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const mapaPastas = useMemo(() => new Map(pastas.map((p) => [p.id, p])), [pastas]);
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
   const mapaArtigos = useMemo(() => new Map(artigos.map((a) => [a.id, a])), [artigos]);
+  const mapaTags = useMemo(
+    () => new Map(tagsUsuario.map((t) => [t.nome.trim().toLowerCase(), t])),
+    [tagsUsuario]
+  );
+
+  useEffect(() => {
+    if (
+      filtroTag !== 'todas' &&
+      !tagsUsuario.some((t) => t.nome.toLowerCase() === filtroTag.toLowerCase())
+    ) {
+      setFiltroTag('todas');
+    }
+  }, [filtroTag, tagsUsuario]);
 
   // Se a pasta selecionada deixar de existir (ex.: excluída), volta à raiz com segurança
   useEffect(() => {
@@ -203,11 +233,44 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   );
 
   const documentosAtuais = useMemo(() => {
+    if (filtroTag !== 'todas') {
+      const tagLower = filtroTag.toLowerCase();
+      const base =
+        pastaAtualId !== null && escopoBusca === 'pasta'
+          ? codigos.filter((c) => {
+              const descendentes = obterPastasDescendentes(pastas, pastaAtualId);
+              return !!c.pastaId && descendentes.has(c.pastaId);
+            })
+          : codigos;
+      return base.filter((c) =>
+        (c.tags || []).some((t) => t.trim().toLowerCase() === tagLower)
+      );
+    }
     if (pastaAtualId === null) {
       return codigos.filter((c) => !c.pastaId || !mapaPastas.has(c.pastaId));
     }
     return codigos.filter((c) => c.pastaId === pastaAtualId);
-  }, [codigos, pastaAtualId, mapaPastas]);
+  }, [codigos, pastaAtualId, mapaPastas, filtroTag, escopoBusca, pastas]);
+
+  const artigosComTagSelecionada = useMemo(() => {
+    if (filtroTag === 'todas') return [] as Artigo[];
+    const tagLower = filtroTag.trim().toLowerCase();
+    const usarEscopoPasta = escopoBusca === 'pasta' && pastaAtualId !== null;
+    const pastasEscopoIds = usarEscopoPasta
+      ? obterPastasDescendentes(pastas, pastaAtualId!)
+      : null;
+    const idsCodigosPermitidos = pastasEscopoIds
+      ? new Set(
+          codigos
+            .filter((c) => !!c.pastaId && pastasEscopoIds.has(c.pastaId))
+            .map((c) => c.id)
+        )
+      : null;
+    return artigos.filter((art) => {
+      if (idsCodigosPermitidos && !idsCodigosPermitidos.has(art.codigoId)) return false;
+      return (art.tags || []).some((t) => t.trim().toLowerCase() === tagLower);
+    });
+  }, [artigos, codigos, escopoBusca, filtroTag, pastaAtualId, pastas]);
 
   // Resultados de busca na Biblioteca (pastas + códigos + artigos ranqueados)
   const termoBuscaLimpo = buscaBiblioteca.trim();
@@ -235,18 +298,35 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       return normalizarTextoBusca(p.nome).includes(termoNorm);
     });
 
-    const codigosEscopo = pastasEscopoIds
+    const codigosEscopoBase = pastasEscopoIds
       ? codigos.filter((c) => !!c.pastaId && pastasEscopoIds.has(c.pastaId))
       : codigos;
+
+    const tagFiltroLower = filtroTag !== 'todas' ? filtroTag.trim().toLowerCase() : null;
+
+    const codigosEscopo = tagFiltroLower
+      ? codigosEscopoBase.filter((c) =>
+          (c.tags || []).some((t) => t.trim().toLowerCase() === tagFiltroLower)
+        )
+      : codigosEscopoBase;
 
     const codigosEncontrados = codigosEscopo.filter((c) =>
       codigoCorrespondeBusca(c, termoBuscaLimpo)
     );
 
-    const idsCodigosEscopo = new Set(codigosEscopo.map((c) => c.id));
-    const artigosEscopo = pastasEscopoIds
-      ? artigos.filter((a) => idsCodigosEscopo.has(a.codigoId))
-      : artigos;
+    const idsCodigosEscopoBase = new Set(codigosEscopoBase.map((c) => c.id));
+    const idsCodigosComTag = new Set(codigosEscopo.map((c) => c.id));
+    const artigosEscopo =
+      pastasEscopoIds || tagFiltroLower
+        ? artigos.filter((a) => {
+            if (pastasEscopoIds && !idsCodigosEscopoBase.has(a.codigoId)) return false;
+            if (!tagFiltroLower) return true;
+            return (
+              idsCodigosComTag.has(a.codigoId) ||
+              (a.tags || []).some((t) => t.trim().toLowerCase() === tagFiltroLower)
+            );
+          })
+        : artigos;
 
     const artigosEncontrados = buscarArtigosRankeados(artigosEscopo, termoBuscaLimpo, {
       limite: 50,
@@ -257,7 +337,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       codigos: codigosEncontrados,
       artigos: artigosEncontrados,
     };
-  }, [emModoBusca, termoBuscaLimpo, escopoBusca, pastaAtualId, pastas, codigos, artigos]);
+  }, [emModoBusca, termoBuscaLimpo, escopoBusca, pastaAtualId, pastas, codigos, artigos, filtroTag]);
 
   const selecionarPasta = (id: string | null, temFilhas?: boolean) => {
     setPastaAtualId(id);
@@ -380,6 +460,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         : 0;
     const confirmando = confirmandoExclusaoId === cod.id;
     const movendo = movendoCodigoId === cod.id;
+    const editandoTags = tagMenuCodigoId === cod.id;
+    const tagsCodigo = Array.isArray(cod.tags) ? cod.tags : [];
     const artigosAbertos = codigoArtigosAbertosId === cod.id;
     const artigosDoc = artigosPorCodigo.get(cod.id) || [];
     const caminhoPasta = exibirCaminho ? obterCaminhoPasta(mapaPastas, cod.pastaId) : '';
@@ -433,6 +515,34 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </p>
             )
           )}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {tagsCodigo.map((nomeTag) => {
+              const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+              return (
+                <span
+                  key={nomeTag}
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                  />
+                  #{nomeTag}
+                </span>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setTagMenuCodigoId(editandoTags ? null : cod.id);
+                setNovaTagInlineNome('');
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-dashed border-[var(--border-hairline)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] cursor-pointer"
+            >
+              <TagIcon className="h-2.5 w-2.5" aria-hidden="true" />
+              {tagsCodigo.length === 0 ? 'Dar tag' : 'Editar tags'}
+            </button>
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -474,8 +584,119 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </div>
         )}
 
+        {editandoTags && (
+          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                Tags deste código
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  definirAbaConfiguracoes('tags');
+                  navegarPara('configuracoes');
+                }}
+                className="text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+              >
+                Gerenciar tags ({tagsUsuario.length}/{MAX_TAGS_USUARIO})
+              </button>
+            </div>
+
+            {tagsUsuario.length === 0 ? (
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Nenhuma tag criada ainda. Crie sua primeira tag abaixo para vincular a este código (até {MAX_TAGS_USUARIO} tags).
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {tagsUsuario.map((tGer) => {
+                  const ativa = tagsCodigo.some(
+                    (t) => t.trim().toLowerCase() === tGer.nome.trim().toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={tGer.id}
+                      type="button"
+                      onClick={() => void alternarTagCodigo(cod.id, tGer.nome)}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer ${
+                        ativa
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-medium text-[var(--text-primary)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                      />
+                      <span>#{tGer.nome}</span>
+                      {ativa && (
+                        <Check className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {tagsUsuario.length < MAX_TAGS_USUARIO && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const limpa = novaTagInlineNome.trim();
+                  if (!limpa || criandoTagInline) return;
+                  setCriandoTagInline(true);
+                  try {
+                    const existente = tagsUsuario.find(
+                      (t) => t.nome.trim().toLowerCase() === limpa.toLowerCase()
+                    );
+                    if (existente) {
+                      const jaAplicada = tagsCodigo.some(
+                        (t) => t.trim().toLowerCase() === existente.nome.toLowerCase()
+                      );
+                      if (!jaAplicada) {
+                        await alternarTagCodigo(cod.id, existente.nome);
+                      }
+                      setNovaTagInlineNome('');
+                      return;
+                    }
+                    const cor =
+                      CORES_SUGESTAO_TAG[tagsUsuario.length % CORES_SUGESTAO_TAG.length];
+                    const res = await criarTag({ nome: limpa, cor });
+                    if (!res.sucesso || !res.tag) {
+                      mostrarToast(res.erro || 'Não foi possível criar a tag.', 'erro');
+                      return;
+                    }
+                    await alternarTagCodigo(cod.id, res.tag.nome);
+                    setNovaTagInlineNome('');
+                    mostrarToast(`Tag "#${res.tag.nome}" aplicada a ${cod.sigla}.`, 'sucesso');
+                  } finally {
+                    setCriandoTagInline(false);
+                  }
+                }}
+                className="flex items-center gap-1.5 pt-1 border-t border-[var(--border-hairline)]"
+              >
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={novaTagInlineNome}
+                  onChange={(e) => setNovaTagInlineNome(e.target.value)}
+                  placeholder="Nova tag para este código..."
+                  className="min-w-0 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={criandoTagInline || !novaTagInlineNome.trim()}
+                  className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  Criar e dar tag
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void abrirArtigoNoLeitor(cod.id)}
@@ -504,6 +725,30 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             >
               <List className="h-3.5 w-3.5" aria-hidden="true" />
               Artigos
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTagMenuCodigoId(editandoTags ? null : cod.id);
+                setNovaTagInlineNome('');
+              }}
+              title="Dar ou editar tags neste código"
+              aria-label={`Tags de ${cod.nome}`}
+              aria-expanded={editandoTags}
+              className={`inline-flex min-h-[38px] sm:min-h-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                editandoTags || tagsCodigo.length > 0
+                  ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                  : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+              }`}
+            >
+              <TagIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Tags</span>
+              {tagsCodigo.length > 0 && (
+                <span className="rounded bg-[var(--accent-primary)]/15 px-1 text-[10px] font-mono-tabular font-semibold text-[var(--accent-primary)]">
+                  {tagsCodigo.length}
+                </span>
+              )}
             </button>
           </div>
 
@@ -646,14 +891,33 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                           className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
                         >
                           <div className="min-w-0 flex-1">
-                            <span className="font-mono-tabular font-semibold text-[var(--text-primary)]">
-                              {formatarRotuloUnidade(art, { curto: true })}
-                            </span>
-                            {art.epigrafe && art.tipoUnidade !== 'secao' ? (
-                              <span className="ml-1.5 break-words text-[var(--text-secondary)]">
-                                · {art.epigrafe}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono-tabular font-semibold text-[var(--text-primary)]">
+                                {formatarRotuloUnidade(art, { curto: true })}
                               </span>
-                            ) : (
+                              {art.epigrafe && art.tipoUnidade !== 'secao' && (
+                                <span className="break-words text-[var(--text-secondary)]">
+                                  · {art.epigrafe}
+                                </span>
+                              )}
+                              {(art.tags?.length || 0) > 0 &&
+                                art.tags!.map((nomeTag) => {
+                                  const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                                  return (
+                                    <span
+                                      key={nomeTag}
+                                      className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0 text-[10px] font-medium text-[var(--text-secondary)]"
+                                    >
+                                      <span
+                                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                                      />
+                                      #{nomeTag}
+                                    </span>
+                                  );
+                                })}
+                            </div>
+                            {(!art.epigrafe || art.tipoUnidade === 'secao') && (
                               <p className="line-clamp-2 text-[0.72rem] text-[var(--text-muted)]">
                                 {art.textoIntegral}
                               </p>
@@ -693,7 +957,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     codigosRaw === undefined ||
     progressosRaw === undefined ||
     colecoesRaw === undefined ||
-    artigosRaw === undefined;
+    artigosRaw === undefined ||
+    tagsRaw === undefined;
 
   if (carregandoBiblioteca) {
     return (
@@ -704,7 +969,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8 space-y-6">
+    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
@@ -792,6 +1057,59 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* Filtro rápido por tags */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border-hairline)]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)] mr-1">
+              <TagIcon className="h-3 w-3" aria-hidden="true" />
+              Tags:
+            </span>
+            <button
+              type="button"
+              onClick={() => setFiltroTag('todas')}
+              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                filtroTag === 'todas'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--text-primary)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+              }`}
+            >
+              Todas
+            </button>
+            {tagsUsuario.map((tGer) => {
+              const ativa = filtroTag.toLowerCase() === tGer.nome.toLowerCase();
+              return (
+                <button
+                  key={tGer.id}
+                  type="button"
+                  onClick={() => setFiltroTag(ativa ? 'todas' : tGer.nome)}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                    ativa
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                  />
+                  <span>#{tGer.nome}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              definirAbaConfiguracoes('tags');
+              navegarPara('configuracoes');
+            }}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+          >
+            Gerenciar tags ({tagsUsuario.length}/{MAX_TAGS_USUARIO})
+          </button>
+        </div>
       </div>
 
       {/* Explorador de Pastas */}
@@ -799,7 +1117,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         {/* Árvore lateral de pastas (colapsável no celular para não ocultar os arquivos abaixo) */}
         <aside
           aria-label="Árvore de pastas"
-          className={`lg:col-span-4 xl:col-span-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 space-y-2 self-start ${
+          className={`lg:col-span-4 xl:col-span-3 2xl:col-span-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 space-y-2 self-start ${
             arvoreMobileAberta ? 'block' : 'hidden lg:block'
           }`}
         >
@@ -847,7 +1165,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </aside>
 
         {/* Conteúdo da pasta selecionada ou resultados de busca */}
-        <div className="lg:col-span-8 xl:col-span-9 space-y-4">
+        <div className="lg:col-span-8 xl:col-span-9 2xl:col-span-10 space-y-4">
           {emModoBusca ? (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
@@ -941,7 +1259,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                         Códigos e documentos encontrados
                       </h2>
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
                         {resultadosBusca.codigos.map((cod) => renderCartaoDocumento(cod, true))}
                       </div>
                     </section>
@@ -989,6 +1307,22 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                                       ({caminho})
                                     </span>
                                   )}
+                                  {(art.tags?.length || 0) > 0 &&
+                                    art.tags!.map((nomeTag) => {
+                                      const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                                      return (
+                                        <span
+                                          key={nomeTag}
+                                          className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                                        >
+                                          <span
+                                            className="h-1.5 w-1.5 rounded-full shrink-0"
+                                            style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                                          />
+                                          #{nomeTag}
+                                        </span>
+                                      );
+                                    })}
                                 </div>
                                 <p className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
                                   {art.textoIntegral}
@@ -1249,17 +1583,94 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 </div>
               )}
 
-              {/* Documentos na pasta atual */}
-              {documentosAtuais.length > 0 ? (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {documentosAtuais.map((cod) => renderCartaoDocumento(cod))}
+              {/* Documentos na pasta atual (ou filtrados por tag) */}
+              {documentosAtuais.length > 0 && (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                  {documentosAtuais.map((cod) =>
+                    renderCartaoDocumento(cod, filtroTag !== 'todas')
+                  )}
                 </div>
-              ) : (
-                subpastasAtuais.length === 0 && (
+              )}
+
+              {filtroTag !== 'todas' && artigosComTagSelecionada.length > 0 && (
+                <section className="space-y-2.5">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Artigos identificados com #{filtroTag} ({artigosComTagSelecionada.length})
+                  </h2>
+                  <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+                    {artigosComTagSelecionada.map((art) => {
+                      const cod = mapaCodigos.get(art.codigoId);
+                      const caminho = cod?.pastaId
+                        ? obterCaminhoPasta(mapaPastas, cod.pastaId)
+                        : '';
+                      const hier = formatarHierarquiaResumo(art.hierarquia);
+                      return (
+                        <button
+                          key={art.id}
+                          type="button"
+                          onClick={() => void abrirArtigoNoLeitor(art.codigoId, art.id)}
+                          className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            {hier && (
+                              <p className="text-[0.72rem] font-medium leading-snug break-words text-[var(--text-muted)]">
+                                {hier}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                              <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-tabular font-semibold text-[var(--text-primary)]">
+                                {cod?.sigla || 'Doc'}
+                              </span>
+                              <span className="font-mono-tabular font-semibold text-[var(--accent-primary)]">
+                                {formatarRotuloUnidade(art, { curto: true })}
+                              </span>
+                              {art.epigrafe && art.tipoUnidade !== 'secao' && (
+                                <span className="font-medium break-words text-[var(--text-secondary)]">
+                                  · {art.epigrafe}
+                                </span>
+                              )}
+                              {caminho && (
+                                <span className="break-words text-[0.72rem] text-[var(--text-muted)]">
+                                  ({caminho})
+                                </span>
+                              )}
+                              {(art.tags || []).map((nomeTag) => {
+                                const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                                return (
+                                  <span
+                                    key={nomeTag}
+                                    className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                                  >
+                                    <span
+                                      className="h-1.5 w-1.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                                    />
+                                    #{nomeTag}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            <p className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
+                              {art.textoIntegral}
+                            </p>
+                          </div>
+                          <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {documentosAtuais.length === 0 &&
+                (filtroTag === 'todas' || artigosComTagSelecionada.length === 0) &&
+                (subpastasAtuais.length === 0 || filtroTag !== 'todas') && (
                   <div className="rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 sm:p-10 text-center">
                     <BrandLogo size="lg" className="mx-auto" />
                     <h2 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
-                      Pasta vazia
+                      {filtroTag !== 'todas'
+                        ? `Nenhum código ou artigo marcado com #${filtroTag}`
+                        : 'Pasta vazia'}
                     </h2>
                     <p className="mx-auto mt-1 max-w-md text-xs text-[var(--text-muted)]">
                       Importe um arquivo (Vade Mecum, lei, jurisprudência, súmulas ou doutrina) ou mova documentos de outras pastas para cá.
@@ -1283,8 +1694,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       )}
                     </div>
                   </div>
-                )
-              )}
+                )}
             </>
           )}
         </div>
@@ -1339,54 +1749,131 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
         {colecoes.length > 0 && (
           <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
-            {colecoes.map((col) => (
-              <div key={col.id} className="p-4 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                      {col.nome}
-                    </h3>
-                    {col.descricao && (
-                      <p className="text-xs text-[var(--text-muted)]">{col.descricao}</p>
-                    )}
+            {colecoes.map((col) => {
+              const tagsCol = Array.isArray(col.tags) ? col.tags : [];
+              const editandoTagsCol = tagMenuColecaoId === col.id;
+              return (
+                <div key={col.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                        {col.nome}
+                      </h3>
+                      {col.descricao && (
+                        <p className="text-xs text-[var(--text-muted)]">{col.descricao}</p>
+                      )}
+                      {tagsCol.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {tagsCol.map((nomeTag) => {
+                            const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                            return (
+                              <span
+                                key={nomeTag}
+                                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                              >
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                                />
+                                #{nomeTag}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
+                        {col.artigoIds.length} item(ns)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTagMenuColecaoId(editandoTagsCol ? null : col.id)
+                        }
+                        title={`Tags da coleção ${col.nome}`}
+                        aria-label={`Tags da coleção ${col.nome}`}
+                        className={`rounded p-1 cursor-pointer ${
+                          editandoTagsCol || tagsCol.length > 0
+                            ? 'text-[var(--accent-primary)] bg-[var(--bg-subtle)]'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]'
+                        }`}
+                      >
+                        <TagIcon className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => excluirColecao(col.id)}
+                        className="rounded p-1 text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
+                        aria-label={`Excluir coleção ${col.nome}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                      {col.artigoIds.length} item(ns)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => excluirColecao(col.id)}
-                      className="rounded p-1 text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
-                      aria-label={`Excluir coleção ${col.nome}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
 
-                {col.artigoIds.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {col.artigoIds.map((artId) => {
-                      const art = mapaArtigos.get(artId);
-                      if (!art) return null;
-                      return (
-                        <button
-                          key={artId}
-                          type="button"
-                          onClick={() => void abrirArtigoNoLeitor(art.codigoId, art.id)}
-                          className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-mono-tabular text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                        >
-                          {art.tipoUnidade && art.tipoUnidade !== 'artigo'
-                            ? art.epigrafe || art.numero
-                            : `Art. ${art.numero}`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ))}
+                  {editandoTagsCol && (
+                    <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 space-y-2">
+                      {tagsUsuario.length === 0 ? (
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          Nenhuma tag criada. Gerencie tags nas Configurações.
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {tagsUsuario.map((tGer) => {
+                            const ativa = tagsCol.some(
+                              (t) => t.trim().toLowerCase() === tGer.nome.trim().toLowerCase()
+                            );
+                            return (
+                              <button
+                                key={tGer.id}
+                                type="button"
+                                onClick={() => void alternarTagColecao(col.id, tGer.nome)}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors cursor-pointer ${
+                                  ativa
+                                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-medium text-[var(--text-primary)]'
+                                    : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                                }`}
+                              >
+                                <span
+                                  className="h-2 w-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                                />
+                                <span>#{tGer.nome}</span>
+                                {ativa && (
+                                  <Check className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {col.artigoIds.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {col.artigoIds.map((artId) => {
+                        const art = mapaArtigos.get(artId);
+                        if (!art) return null;
+                        return (
+                          <button
+                            key={artId}
+                            type="button"
+                            onClick={() => void abrirArtigoNoLeitor(art.codigoId, art.id)}
+                            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-mono-tabular text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                          >
+                            {art.tipoUnidade && art.tipoUnidade !== 'artigo'
+                              ? art.epigrafe || art.numero
+                              : `Art. ${art.numero}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

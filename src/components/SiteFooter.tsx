@@ -47,7 +47,7 @@ export const SiteFooter: React.FC = () => {
 
   return (
     <footer className="print-hidden border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/80">
-      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         {/* Lado esquerdo: nome e link do site */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <span className="font-semibold text-[var(--text-primary)]">

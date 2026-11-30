@@ -6,7 +6,7 @@
 3. **Strict PII & Tenant Isolation**: No user may `get` or `list` another user's `/users/{userId}` document or any subcollection under another `userId`. `list` on `/users` is disabled, and `list` on subcollections enforces `resource.data.ownerUid == request.auth.uid` without `get()`/`exists()` lookups.
 4. **Immutable Ownership & Provenance**: `uid` / `ownerUid`, `id`, `email`, `provider`, and `createdAt` cannot be modified after creation.
 5. **Server Timestamp Integrity**: `createdAt` and `updatedAt` must equal `request.time`.
-6. **Strict Schema Enforcement & Bounded Payloads**: Shadow/ghost fields, unbounded strings, oversized lists (`cores <= 20`, `historicoDiario <= 90`, `blocos <= 1000`, `tags <= 30`, `artigoIds <= 2000`, `nos <= 500`, `conexoes <= 1000`), and non-matching IDs must be rejected on both `create` and `update`.
+6. **Strict Schema Enforcement & Bounded Payloads**: Shadow/ghost fields, unbounded strings, oversized lists (`cores <= 20`, `historicoDiario <= 90`, `blocos <= 1000`, `anotacoes.tags <= 30`, `codigos/artigos/colecoes/mapasMentais.tags <= 5`, `artigoIds <= 2000`, `nos <= 500`, `conexoes <= 1000`), and non-matching IDs must be rejected on both `create` and `update`.
 
 ## 2. Adversarial Payloads ("Dirty Dozen")
 1. **Unauthenticated read**: `get /users/user_1/codigos/cod_1` with `auth = null` -> `PERMISSION_DENIED`.

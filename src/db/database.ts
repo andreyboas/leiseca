@@ -565,6 +565,23 @@ export async function importarBackupCompleto(
     throw new Error('Arquivo de backup inválido ou incompatível com o Lei Seca.');
   }
 
+  const normalizarListaTags = (lista: unknown, limite = 5): string[] => {
+    if (!Array.isArray(lista)) return [];
+    const vistos = new Set<string>();
+    const out: string[] = [];
+    for (const item of lista) {
+      if (typeof item !== 'string') continue;
+      const limpa = item.trim().slice(0, 60);
+      if (!limpa) continue;
+      const chave = limpa.toLowerCase();
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
+      out.push(limpa);
+      if (out.length >= limite) break;
+    }
+    return out;
+  };
+
   const pastasSeguras = Array.isArray(payload.pastas)
     ? payload.pastas.filter(registroTemIdValido)
     : [];
@@ -572,8 +589,12 @@ export async function importarBackupCompleto(
     ...c,
     pastaId: c.pastaId || ID_PASTAS_RAIZ.vade_mecum,
     tipoDocumento: c.tipoDocumento || 'lei_codigo',
+    tags: normalizarListaTags(c.tags, 5),
   }));
-  const artigosSeguros = payload.artigos.filter(registroTemIdValido);
+  const artigosSeguros = payload.artigos.filter(registroTemIdValido).map((a) => ({
+    ...a,
+    ...(Array.isArray(a.tags) ? { tags: normalizarListaTags(a.tags, 5) } : {}),
+  }));
   const grifosSeguros = Array.isArray(payload.grifos)
     ? payload.grifos.filter(registroTemIdValido)
     : [];
@@ -582,16 +603,27 @@ export async function importarBackupCompleto(
         ...n,
         conteudoHtml: sanitizarHtmlSeguro(n.conteudoHtml),
         conteudoTexto: typeof n.conteudoTexto === 'string' ? n.conteudoTexto : '',
-        tags: Array.isArray(n.tags)
-          ? n.tags.filter((t): t is string => typeof t === 'string').slice(0, 30)
-          : [],
+        tags: normalizarListaTags(n.tags, 30),
       }))
     : [];
   const tagsSeguras = Array.isArray(payload.tags)
-    ? payload.tags.filter(registroTemIdValido)
+    ? payload.tags
+        .filter(registroTemIdValido)
+        .filter((t) => typeof t.nome === 'string' && t.nome.trim().length > 0)
+        .slice(0, 5)
+        .map((t) => ({
+          ...t,
+          nome: t.nome.trim().slice(0, 60),
+          ...(typeof t.cor === 'string' && t.cor.trim()
+            ? { cor: validarCorCssSegura(t.cor, '#3b82f6') }
+            : {}),
+        }))
     : [];
   const colecoesSeguras = Array.isArray(payload.colecoes)
-    ? payload.colecoes.filter(registroTemIdValido)
+    ? payload.colecoes.filter(registroTemIdValido).map((col) => ({
+        ...col,
+        tags: normalizarListaTags(col.tags, 5),
+      }))
     : [];
   const progressosSeguros = Array.isArray(payload.progressos)
     ? payload.progressos.filter(registroTemIdValido)
@@ -605,6 +637,10 @@ export async function importarBackupCompleto(
             Array.isArray(m.nos) &&
             Array.isArray(m.conexoes)
         )
+        .map((m) => ({
+          ...m,
+          tags: normalizarListaTags(m.tags, 5),
+        }))
     : [];
 
   let configSegura: ConfiguracaoUsuario | null = null;

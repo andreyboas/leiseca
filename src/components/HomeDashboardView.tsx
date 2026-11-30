@@ -17,7 +17,12 @@ import { useAuth } from '@/src/contexts/AuthContext';
 import { db, obterDataHojeISO } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { RegistroDiarioEstudo } from '@/src/types/domain';
-import { calcularSequenciaDias, formatarDataHoraBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
+import {
+  calcularSequenciaDias,
+  formatarDataHoraBR,
+  formatarRotuloUnidade,
+  obterCorTagSegura,
+} from '@/src/utils/studyHelpers';
 
 interface HomeDashboardViewProps {
   onAbrirUpload: () => void;
@@ -65,10 +70,15 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   }, [progressosRaw, ultimosProgressos]);
   const ultimosArtigos = ultimosArtigosRaw || [];
 
+  const tagsUsuario = useLiveQuery(() => db.tags.toArray(), []) || [];
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
   const mapaProgresso = useMemo(
     () => new Map(progressos.map((p) => [p.artigoId, p])),
     [progressos]
+  );
+  const mapaTags = useMemo(
+    () => new Map(tagsUsuario.map((t) => [t.nome.trim().toLowerCase(), t])),
+    [tagsUsuario]
   );
 
   const cfgLive = useLiveQuery(async () => (await db.configuracoes.get('default')) ?? null, []);
@@ -272,12 +282,12 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 space-y-8">
+    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
       {/* Quadro de Boas-vindas + Frequência de Estudos estilo GitHub */}
-      <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
+      <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-6">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_303px] lg:grid-cols-[minmax(0,1fr)_331px] md:items-center">
           {/* Mensagem de boas-vindas + botão de ação */}
-          <div className="min-w-0 flex flex-col justify-between gap-5 ml-[15px]">
+          <div className="min-w-0 flex flex-col justify-between gap-5">
             <div className="space-y-2">
               <h1 className="text-2xl sm:text-[1.65rem] font-semibold tracking-tight text-[var(--text-primary)]">
                 {mensagemBoasVindas} Seja bem-vindo(a) de volta.
@@ -335,7 +345,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           </div>
 
           {/* Quadro estilo GitHub nas proporções do site */}
-          <div className="min-w-0 ml-[15px]">
+          <div className="min-w-0">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <span className="text-xs font-medium text-[var(--text-primary)] tabular-nums">
@@ -620,7 +630,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     className="flex w-full items-center justify-between gap-4 px-5 py-3 text-left hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]">
                         <span className="font-semibold text-[var(--text-primary)] font-mono-tabular">
                           {cod?.sigla || 'Doc'} · {formatarRotuloUnidade(art, { curto: true })}
                         </span>
@@ -630,6 +640,22 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                             <span className="truncate">{art.epigrafe}</span>
                           </>
                         )}
+                        {(art.tags?.length || 0) > 0 &&
+                          art.tags!.map((nomeTag) => {
+                            const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                            return (
+                              <span
+                                key={nomeTag}
+                                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0 text-[10px] font-medium text-[var(--text-secondary)]"
+                              >
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                                />
+                                #{nomeTag}
+                              </span>
+                            );
+                          })}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
                         {art.textoIntegral.slice(0, 110)}

@@ -2,6 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   ChevronDown,
   ChevronRight,
   Edit3,
@@ -19,10 +20,12 @@ import {
   Minimize2,
   PanelLeft,
   PanelRight,
+  Plus,
   Redo2,
   Search,
   SlidersHorizontal,
   Star,
+  Tag as TagIcon,
   Trash2,
   Undo2,
   X,
@@ -53,7 +56,12 @@ import {
   normalizarTextoBusca,
   pontuarArtigoParaBusca,
 } from '@/src/utils/librarySearch';
-import { formatarRotuloUnidade } from '@/src/utils/studyHelpers';
+import {
+  CORES_SUGESTAO_TAG,
+  formatarRotuloUnidade,
+  MAX_TAGS_USUARIO,
+  obterCorTagSegura,
+} from '@/src/utils/studyHelpers';
 import { ArticleBlockRenderer } from './ArticleBlockRenderer';
 import { ArticleEditorModal } from './ArticleEditorModal';
 import { BrandLogo } from './BrandLogo';
@@ -158,6 +166,10 @@ export const ReaderView: React.FC = () => {
     definirStatusEstudo,
     alternarArtigoEmColecao,
     criarColecao,
+    criarTag,
+    alternarTagCodigo,
+    alternarTagArtigo,
+    definirAbaConfiguracoes,
     desfazer,
     refazer,
     navegarPara,
@@ -255,6 +267,11 @@ export const ReaderView: React.FC = () => {
   const progressosCodigo = artigosProntos ? progressosResultado.lista : [];
 
   const colecoes = useLiveQuery(() => db.colecoes.toArray(), []) || [];
+  const tagsUsuario = useLiveQuery(() => db.tags.orderBy('nome').toArray(), []) || [];
+  const mapaTags = useMemo(
+    () => new Map(tagsUsuario.map((t) => [t.nome.trim().toLowerCase(), t])),
+    [tagsUsuario]
+  );
 
   const mapaPastas = useMemo(() => new Map(pastas.map((p) => [p.id, p])), [pastas]);
 
@@ -308,11 +325,18 @@ export const ReaderView: React.FC = () => {
   // Estados locais de UI do leitor
   const [buscaArvore, setBuscaArvore] = useState('');
   const [filtroArvore, setFiltroArvore] = useState<'todos' | 'favoritos' | 'revisar'>('todos');
+  const [filtroTagArvore, setFiltroTagArvore] = useState<string>('todas');
   const [pastasExpandidas, setPastasExpandidas] = useState<Record<string, boolean>>({});
   const [gruposColapsados, setGruposColapsados] = useState<Record<string, boolean>>({});
   const [eventosExpandidosArtigos, setEventosExpandidosArtigos] = useState<Record<string, boolean>>({});
   const [irParaNumero, setIrParaNumero] = useState('');
   const [popoverTipografia, setPopoverTipografia] = useState(false);
+  const [popoverTagsCodigo, setPopoverTagsCodigo] = useState(false);
+  const [novaTagCodigoNome, setNovaTagCodigoNome] = useState('');
+  const [criandoTagCodigo, setCriandoTagCodigo] = useState(false);
+  const [popoverTagArtigoId, setPopoverTagArtigoId] = useState<string | null>(null);
+  const [novaTagArtigoNome, setNovaTagArtigoNome] = useState('');
+  const [criandoTagArtigo, setCriandoTagArtigo] = useState(false);
   const [popoverColecao, setPopoverColecao] = useState(false);
   const [novaColecaoNome, setNovaColecaoNome] = useState('');
   const [artigoEmEdicao, setArtigoEmEdicao] = useState<Artigo | null>(null);
@@ -483,9 +507,25 @@ export const ReaderView: React.FC = () => {
     };
   }, [buscaArvore, codigoAtivo?.id]);
 
+  useEffect(() => {
+    if (
+      filtroTagArvore !== 'todas' &&
+      !tagsUsuario.some((t) => t.nome.toLowerCase() === filtroTagArvore.toLowerCase())
+    ) {
+      setFiltroTagArvore('todas');
+    }
+  }, [filtroTagArvore, tagsUsuario]);
+
+  useEffect(() => {
+    setPopoverTagArtigoId(null);
+    setNovaTagArtigoNome('');
+  }, [codigoAtivo?.id]);
+
   // Agrupamento hierárquico dos itens/artigos do documento ativo
   const gruposArvore = useMemo<GrupoArvore[]>(() => {
     const termo = buscaArvore.trim();
+    const filtroTagLower =
+      filtroTagArvore !== 'todas' ? filtroTagArvore.trim().toLowerCase() : null;
 
     const filtradosComScore: Array<{ art: Artigo; score: number }> = [];
     for (const art of artigos) {
@@ -493,6 +533,12 @@ export const ReaderView: React.FC = () => {
       if (filtroArvore === 'revisar') {
         const st = mapaProgresso.get(art.id)?.status;
         if (st !== 'revisar') continue;
+      }
+      if (
+        filtroTagLower &&
+        !(art.tags || []).some((t) => t.trim().toLowerCase() === filtroTagLower)
+      ) {
+        continue;
       }
       if (!termo) {
         filtradosComScore.push({ art, score: 0 });
@@ -534,7 +580,7 @@ export const ReaderView: React.FC = () => {
     }
 
     return grupos;
-  }, [artigos, buscaArvore, filtroArvore, mapaProgresso]);
+  }, [artigos, buscaArvore, filtroArvore, filtroTagArvore, mapaProgresso]);
 
   // Virtualizer para Modo Lista Contínua
   const virtualizer = useVirtualizer({
@@ -775,6 +821,7 @@ export const ReaderView: React.FC = () => {
   useEffect(() => {
     setSelecaoPendente(null);
     setGrifoPopover(null);
+    setPopoverTagsCodigo(false);
   }, [codigoAtivo?.id, artigoAtivoId]);
 
   const aplicarGrifoComCor = useCallback(
@@ -1072,7 +1119,10 @@ export const ReaderView: React.FC = () => {
                     </p>
                   ) : (
                     gruposArvore.map((grupo) => {
-                      const colapsado = !termo && !!gruposColapsados[grupo.chave];
+                      const colapsado =
+                        !termo &&
+                        filtroTagArvore === 'todas' &&
+                        !!gruposColapsados[grupo.chave];
                       return (
                         <div key={grupo.chave} className="space-y-0.5">
                           <button
@@ -1105,6 +1155,7 @@ export const ReaderView: React.FC = () => {
                                 const st = mapaProgresso.get(art.id)?.status;
                                 const qtdGrifos = mapaGrifosPorArtigo.get(art.id)?.length || 0;
                                 const qtdNotas = mapaAnotacoesPorArtigo.get(art.id)?.length || 0;
+                                const tagsArtSidebar = Array.isArray(art.tags) ? art.tags : [];
                                 return (
                                   <button
                                     key={art.id}
@@ -1116,17 +1167,38 @@ export const ReaderView: React.FC = () => {
                                         setSidebarLeitorAberta(false);
                                       }
                                     }}
-                                    className={`flex min-h-[36px] lg:min-h-0 w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors cursor-pointer ${
+                                    className={`flex min-h-[36px] lg:min-h-0 w-full items-start justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors cursor-pointer ${
                                       ativo
                                         ? 'bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
                                         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/60'
                                     }`}
                                   >
-                                    <span className="break-words leading-snug font-mono-tabular">
-                                      {formatarRotuloUnidade(art, { curto: true })}
-                                      {art.tipoUnidade !== 'secao' && art.epigrafe
-                                        ? ` · ${art.epigrafe}`
-                                        : ''}
+                                    <span className="min-w-0 flex-1">
+                                      <span className="block break-words leading-snug font-mono-tabular">
+                                        {formatarRotuloUnidade(art, { curto: true })}
+                                        {art.tipoUnidade !== 'secao' && art.epigrafe
+                                          ? ` · ${art.epigrafe}`
+                                          : ''}
+                                      </span>
+                                      {tagsArtSidebar.length > 0 && (
+                                        <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                                          {tagsArtSidebar.map((nomeTag) => {
+                                            const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                                            return (
+                                              <span
+                                                key={nomeTag}
+                                                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1 py-0 text-[10px] font-sans font-medium text-[var(--text-secondary)]"
+                                              >
+                                                <span
+                                                  className="h-1.5 w-1.5 rounded-full shrink-0"
+                                                  style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                                                />
+                                                #{nomeTag}
+                                              </span>
+                                            );
+                                          })}
+                                        </span>
+                                      )}
                                     </span>
                                     <span className="shrink-0 text-[0.72rem] text-[var(--text-muted)] tabular-nums">
                                       {st === 'dominado'
@@ -1162,6 +1234,8 @@ export const ReaderView: React.FC = () => {
     const anotacoesArt = mapaAnotacoesPorArtigo.get(art.id) || [];
     const hier = formatarHierarquiaResumo(art.hierarquia);
     const statusArt = mapaProgresso.get(art.id)?.status || 'nao_estudado';
+    const tagsArtigo = Array.isArray(art.tags) ? art.tags : [];
+    const editandoTagsArtigo = popoverTagArtigoId === art.id;
     const metaExtra = [
       art.subtipoMeta?.relator ? `Rel. ${art.subtipoMeta.relator}` : undefined,
       art.subtipoMeta?.dataJulgamento,
@@ -1191,8 +1265,8 @@ export const ReaderView: React.FC = () => {
           </p>
         )}
 
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
-          <div>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
+          <div className="min-w-0">
             <h2 className="text-lg font-semibold text-[var(--text-primary)] font-mono-tabular">
               {formatarRotuloUnidade(art)}
             </h2>
@@ -1204,9 +1278,35 @@ export const ReaderView: React.FC = () => {
             {metaExtra && (
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">{metaExtra}</p>
             )}
+            {tagsArtigo.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {tagsArtigo.map((nomeTag) => {
+                  const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                  return (
+                    <button
+                      key={nomeTag}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPopoverTagArtigoId(editandoTagsArtigo ? null : art.id);
+                        setNovaTagArtigoNome('');
+                      }}
+                      title={`Tag #${nomeTag} — clique para editar tags deste item`}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-primary)] cursor-pointer"
+                    >
+                      <span
+                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                      />
+                      #{nomeTag}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(['estudado', 'revisar', 'dominado'] as StatusEstudo[]).map((st) => {
               const ativo = statusArt === st;
               const rotulos: Record<StatusEstudo, string> = {
@@ -1244,6 +1344,31 @@ export const ReaderView: React.FC = () => {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                setPopoverTagArtigoId(editandoTagsArtigo ? null : art.id);
+                setNovaTagArtigoNome('');
+              }}
+              aria-expanded={editandoTagsArtigo}
+              aria-label={`Tags de ${formatarRotuloUnidade(art, { curto: true })}`}
+              title="Dar ou editar tags neste artigo para identificá-lo"
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                editandoTagsArtigo || tagsArtigo.length > 0
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--text-primary)]'
+                  : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+              }`}
+            >
+              <TagIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{tagsArtigo.length === 0 ? 'Tag' : 'Tags'}</span>
+              {tagsArtigo.length > 0 && (
+                <span className="rounded bg-[var(--accent-primary)]/15 px-1 text-[10px] font-mono-tabular font-semibold text-[var(--accent-primary)]">
+                  {tagsArtigo.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 alternarFavorito(art.id);
               }}
               aria-label={art.favorito ? 'Remover dos favoritos' : 'Favoritar item'}
@@ -1271,6 +1396,134 @@ export const ReaderView: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {editandoTagsArtigo && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mb-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                Tags de identificação ({formatarRotuloUnidade(art, { curto: true })})
+              </span>
+              <div className="flex items-center gap-3 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPopoverTagArtigoId(null);
+                    definirAbaConfiguracoes('tags');
+                    navegarPara('configuracoes');
+                  }}
+                  className="font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                >
+                  Gerenciar tags ({tagsUsuario.length}/{MAX_TAGS_USUARIO})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPopoverTagArtigoId(null)}
+                  aria-label="Fechar painel de tags do artigo"
+                  className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {tagsUsuario.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Nenhuma tag criada ainda. Crie sua primeira tag abaixo para identificar este artigo (até {MAX_TAGS_USUARIO} tags na conta).
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {tagsUsuario.map((tGer) => {
+                  const ativa = tagsArtigo.some(
+                    (t) => t.trim().toLowerCase() === tGer.nome.trim().toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={tGer.id}
+                      type="button"
+                      onClick={() => void alternarTagArtigo(art.id, tGer.nome)}
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors cursor-pointer ${
+                        ativa
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-medium text-[var(--text-primary)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                      />
+                      <span>#{tGer.nome}</span>
+                      {ativa && (
+                        <Check className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {tagsUsuario.length < MAX_TAGS_USUARIO && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const limpa = novaTagArtigoNome.trim();
+                  if (!limpa || criandoTagArtigo) return;
+                  setCriandoTagArtigo(true);
+                  try {
+                    const existente = tagsUsuario.find(
+                      (t) => t.nome.trim().toLowerCase() === limpa.toLowerCase()
+                    );
+                    if (existente) {
+                      const jaAplicada = tagsArtigo.some(
+                        (t) => t.trim().toLowerCase() === existente.nome.toLowerCase()
+                      );
+                      if (!jaAplicada) {
+                        await alternarTagArtigo(art.id, existente.nome);
+                      }
+                      setNovaTagArtigoNome('');
+                      return;
+                    }
+                    const cor =
+                      CORES_SUGESTAO_TAG[tagsUsuario.length % CORES_SUGESTAO_TAG.length];
+                    const res = await criarTag({ nome: limpa, cor });
+                    if (!res.sucesso || !res.tag) {
+                      mostrarToast(res.erro || 'Não foi possível criar a tag.', 'erro');
+                      return;
+                    }
+                    await alternarTagArtigo(art.id, res.tag.nome);
+                    setNovaTagArtigoNome('');
+                    mostrarToast(
+                      `Tag "#${res.tag.nome}" aplicada em ${formatarRotuloUnidade(art, { curto: true })}.`,
+                      'sucesso'
+                    );
+                  } finally {
+                    setCriandoTagArtigo(false);
+                  }
+                }}
+                className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-hairline)] pt-2.5"
+              >
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={novaTagArtigoNome}
+                  onChange={(e) => setNovaTagArtigoNome(e.target.value)}
+                  placeholder="Nova tag para este artigo..."
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={criandoTagArtigo || !novaTagArtigoNome.trim()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  Criar e dar tag
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         {(() => {
           const chaveNum = normalizarNumeroArtigoParaComparacao(art.numero);
@@ -1433,6 +1686,161 @@ export const ReaderView: React.FC = () => {
                   className="w-20 sm:w-32 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 sm:px-2.5 py-1.5 sm:py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                 />
               </form>
+
+              {/* Tags do código ativo */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPopoverTagsCodigo((v) => !v)}
+                  title="Adicionar ou remover tags deste código"
+                  aria-label="Tags deste código"
+                  aria-expanded={popoverTagsCodigo}
+                  className={`inline-flex min-h-[40px] sm:min-h-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                    popoverTagsCodigo || (codigoAtivo.tags?.length || 0) > 0
+                      ? 'border-[var(--accent-primary)]/60 bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  <TagIcon className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                  <span className="hidden md:inline">Tags</span>
+                  {(codigoAtivo.tags?.length || 0) > 0 && (
+                    <span className="rounded bg-[var(--accent-primary)]/15 px-1.5 py-0.5 text-[10px] font-mono-tabular font-semibold text-[var(--accent-primary)]">
+                      {codigoAtivo.tags!.length}
+                    </span>
+                  )}
+                </button>
+
+                {popoverTagsCodigo && (
+                  <div className="absolute left-0 top-full z-40 mt-2 w-72 sm:w-80 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 shadow-xl space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="block text-xs font-semibold text-[var(--text-primary)]">
+                          Tags deste código
+                        </span>
+                        <span className="block truncate text-[11px] text-[var(--text-muted)]">
+                          {codigoAtivo.sigla} · {codigoAtivo.nome}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPopoverTagsCodigo(false)}
+                        className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                        aria-label="Fechar seletor de tags"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {tagsUsuario.length === 0 ? (
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Nenhuma tag criada ainda. Crie sua primeira tag abaixo (até {MAX_TAGS_USUARIO} tags).
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {tagsUsuario.map((tGer) => {
+                          const ativa = (codigoAtivo.tags || []).some(
+                            (t) => t.trim().toLowerCase() === tGer.nome.trim().toLowerCase()
+                          );
+                          return (
+                            <button
+                              key={tGer.id}
+                              type="button"
+                              onClick={() => void alternarTagCodigo(codigoAtivo.id, tGer.nome)}
+                              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors cursor-pointer ${
+                                ativa
+                                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-medium text-[var(--text-primary)]'
+                                  : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                              }`}
+                            >
+                              <span
+                                className="h-2 w-2 rounded-full shrink-0"
+                                style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                              />
+                              <span>#{tGer.nome}</span>
+                              {ativa && (
+                                <Check className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {tagsUsuario.length < MAX_TAGS_USUARIO && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const limpa = novaTagCodigoNome.trim();
+                          if (!limpa || criandoTagCodigo) return;
+                          setCriandoTagCodigo(true);
+                          try {
+                            const existente = tagsUsuario.find(
+                              (t) => t.nome.trim().toLowerCase() === limpa.toLowerCase()
+                            );
+                            if (existente) {
+                              const jaAplicada = (codigoAtivo.tags || []).some(
+                                (t) => t.trim().toLowerCase() === existente.nome.toLowerCase()
+                              );
+                              if (!jaAplicada) {
+                                await alternarTagCodigo(codigoAtivo.id, existente.nome);
+                              }
+                              setNovaTagCodigoNome('');
+                              return;
+                            }
+                            const cor =
+                              CORES_SUGESTAO_TAG[tagsUsuario.length % CORES_SUGESTAO_TAG.length];
+                            const res = await criarTag({ nome: limpa, cor });
+                            if (!res.sucesso || !res.tag) {
+                              mostrarToast(res.erro || 'Não foi possível criar a tag.', 'erro');
+                              return;
+                            }
+                            await alternarTagCodigo(codigoAtivo.id, res.tag.nome);
+                            setNovaTagCodigoNome('');
+                            mostrarToast(`Tag "#${res.tag.nome}" aplicada a ${codigoAtivo.sigla}.`, 'sucesso');
+                          } finally {
+                            setCriandoTagCodigo(false);
+                          }
+                        }}
+                        className="flex items-center gap-1.5 pt-2 border-t border-[var(--border-hairline)]"
+                      >
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={novaTagCodigoNome}
+                          onChange={(e) => setNovaTagCodigoNome(e.target.value)}
+                          placeholder="Nova tag (ex: OAB, Revisão)..."
+                          className="min-w-0 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={criandoTagCodigo || !novaTagCodigoNome.trim()}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-primary)] px-2.5 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          Criar
+                        </button>
+                      </form>
+                    )}
+
+                    <div className="flex items-center justify-between pt-1 border-t border-[var(--border-hairline)] text-[11px]">
+                      <span className="text-[var(--text-muted)]">
+                        {tagsUsuario.length}/{MAX_TAGS_USUARIO} tags na conta
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPopoverTagsCodigo(false);
+                          definirAbaConfiguracoes('tags');
+                          navegarPara('configuracoes');
+                        }}
+                        className="font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                      >
+                        Gerenciar tags
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -1685,6 +2093,28 @@ export const ReaderView: React.FC = () => {
               <span className="font-medium text-[var(--text-secondary)] break-words">
                 {codigoAtivo.nome}
               </span>
+              {(codigoAtivo.tags?.length || 0) > 0 && (
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  {codigoAtivo.tags!.map((nomeTag) => {
+                    const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                    return (
+                      <button
+                        key={nomeTag}
+                        type="button"
+                        onClick={() => setPopoverTagsCodigo(true)}
+                        title="Alterar tags deste código"
+                        className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-primary)] cursor-pointer"
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                        />
+                        #{nomeTag}
+                      </button>
+                    );
+                  })}
+                </span>
+              )}
               {artigoAtivo && (
                 <>
                   {obterNiveisHierarquia(artigoAtivo.hierarquia).map((nivel, idxNivel) => (
@@ -1855,6 +2285,46 @@ export const ReaderView: React.FC = () => {
                     </button>
                   ))}
                 </div>
+
+                {tagsUsuario.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setFiltroTagArvore('todas')}
+                      className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                        filtroTagArvore === 'todas'
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--text-primary)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]'
+                      }`}
+                    >
+                      Todas tags
+                    </button>
+                    {tagsUsuario.map((tGer) => {
+                      const ativa =
+                        filtroTagArvore.toLowerCase() === tGer.nome.toLowerCase();
+                      return (
+                        <button
+                          key={tGer.id}
+                          type="button"
+                          onClick={() =>
+                            setFiltroTagArvore(ativa ? 'todas' : tGer.nome)
+                          }
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                            ativa
+                              ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--text-primary)]'
+                              : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                          }`}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                          />
+                          <span>#{tGer.nome}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="touch-scroll overscroll-contain flex-1 overflow-y-auto p-2 space-y-2">
@@ -1905,11 +2375,11 @@ export const ReaderView: React.FC = () => {
           </aside>
         )}
 
-        {/* Coluna 2: Viewport Principal de Leitura (largura confortável de 65-80 caracteres em telas grandes) */}
+        {/* Coluna 2: Viewport Principal de Leitura centralizado com margens equilibradas */}
         <main className="print-area relative flex-1 overflow-hidden bg-[var(--bg-canvas)]">
           {preferencias.modoVisualizacao === 'foco' ? (
-            <div className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-8 sm:py-10">
-              <div className="mx-auto w-full max-w-[72ch] space-y-6">
+            <div className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-6 sm:py-8">
+              <div className="mx-auto w-full max-w-5xl space-y-6">
                 {artigoAtivo ? (
                   <>
                     {renderCartaoArtigo(artigoAtivo)}
@@ -2014,7 +2484,7 @@ export const ReaderView: React.FC = () => {
             </div>
           ) : (
             /* MODO LISTA CONTÍNUA VIRTUALIZADA */
-            <div ref={listaScrollRef} className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-8">
+            <div ref={listaScrollRef} className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-6 sm:py-6">
               {!artigosProntos ? (
                 <div className="flex justify-center py-12">
                   <BookLoader size="md" mostrarTexto texto="Carregando documento…" />
@@ -2025,7 +2495,7 @@ export const ReaderView: React.FC = () => {
                 </p>
               ) : (
                 <div
-                  className="relative mx-auto w-full max-w-[72ch]"
+                  className="relative mx-auto w-full max-w-5xl"
                   style={{ height: `${virtualizer.getTotalSize()}px` }}
                 >
                   {virtualizer.getVirtualItems().map((virtualRow) => {

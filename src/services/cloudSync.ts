@@ -379,6 +379,17 @@ export function prepararCodigoNuvem(
     ...(typeof codigo.hifenizacaoVersao === 'number'
       ? { hifenizacaoVersao: numeroFinito(codigo.hifenizacaoVersao, 3) }
       : {}),
+    ...(Array.isArray(codigo.tags)
+      ? {
+          tags: Array.from(
+            new Set(
+              codigo.tags
+                .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+                .map((t) => limitarTexto(t.trim(), 100))
+            )
+          ).slice(0, 5),
+        }
+      : {}),
     totalArtigos: numeroFinito(codigo.totalArtigos, 0),
     ordem: numeroFinito(codigo.ordem, 0),
     criadoEm: numeroFinito(codigo.criadoEm, Date.now()),
@@ -427,6 +438,17 @@ export function prepararArtigoNuvem(
     blocos,
     textoIntegral: limitarTexto(artigo.textoIntegral || '', 250000),
     ...(reunioes ? { reunioesHifen: reunioes } : {}),
+    ...(Array.isArray(artigo.tags)
+      ? {
+          tags: Array.from(
+            new Set(
+              artigo.tags
+                .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+                .map((t) => limitarTexto(t.trim(), 100))
+            )
+          ).slice(0, 5),
+        }
+      : {}),
     favorito: Boolean(artigo.favorito),
     atualizadoEm: numeroFinito(artigo.atualizadoEm, Date.now()),
   });
@@ -512,11 +534,20 @@ export function prepararTagNuvem(
   const nome = typeof tag.nome === 'string' ? tag.nome.trim() : '';
   if (!id || !nome) return null;
 
+  const corLimpa =
+    typeof tag.cor === 'string' && tag.cor.trim().length >= 4
+      ? limitarTexto(tag.cor.trim(), 30)
+      : undefined;
+
   return sanitizarParaFirestore({
     id,
     ownerUid,
     nome: limitarTexto(nome, 100),
+    ...(corLimpa ? { cor: corLimpa } : {}),
     criadoEm: numeroFinito(tag.criadoEm, Date.now()),
+    ...(typeof tag.atualizadoEm === 'number'
+      ? { atualizadoEm: numeroFinito(tag.atualizadoEm, Date.now()) }
+      : {}),
   });
 }
 
@@ -541,6 +572,17 @@ export function prepararColecaoNuvem(
     nome: limitarTexto(nome, 200),
     ...(typeof col.descricao === 'string' && col.descricao.trim()
       ? { descricao: limitarTexto(col.descricao, 2000) }
+      : {}),
+    ...(Array.isArray(col.tags)
+      ? {
+          tags: Array.from(
+            new Set(
+              col.tags
+                .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+                .map((t) => limitarTexto(t.trim(), 100))
+            )
+          ).slice(0, 5),
+        }
       : {}),
     artigoIds,
     criadoEm: numeroFinito(col.criadoEm, Date.now()),
@@ -603,6 +645,17 @@ export function prepararMapaMentalNuvem(
       ? { descricao: limitarTexto(mapa.descricao, 2000) }
       : {}),
     ...(codigoId ? { codigoId } : {}),
+    ...(Array.isArray(mapa.tags)
+      ? {
+          tags: Array.from(
+            new Set(
+              mapa.tags
+                .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+                .map((t) => limitarTexto(t.trim(), 100))
+            )
+          ).slice(0, 5),
+        }
+      : {}),
     nos,
     conexoes,
     ...(mapa.viewport && typeof mapa.viewport === 'object'

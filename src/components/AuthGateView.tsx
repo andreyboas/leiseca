@@ -254,7 +254,7 @@ export const AuthGateView: React.FC = () => {
 
   return (
     <div className="app-shell-height flex flex-col overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <div className="mx-auto grid w-full flex-1 max-w-6xl grid-cols-1 lg:grid-cols-[1.05fr_1fr] items-center gap-8 px-4 py-8 sm:px-8 lg:gap-14">
+      <div className="mx-auto grid w-full flex-1 max-w-7xl grid-cols-1 lg:grid-cols-[1.05fr_1fr] items-center gap-8 px-4 py-8 sm:px-6 lg:px-10 lg:gap-14">
         {/* Coluna de apresentação da plataforma */}
         <section className="hidden lg:flex flex-col justify-center space-y-8 pr-4">
           <BrandLogo size="xl" showWordmark wordmarkClassName="text-2xl" />

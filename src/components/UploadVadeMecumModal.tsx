@@ -3,8 +3,10 @@ import {
   Check,
   FolderOpen,
   Merge,
+  Plus,
   Scissors,
   SlidersHorizontal,
+  Tag as TagIcon,
   Trash2,
   Upload,
   X,
@@ -25,7 +27,13 @@ import type {
   ResultadoExtracaoArquivo,
   TipoDocumento,
 } from '@/src/types/domain';
-import { formatarContagemUnidades, ROTULOS_TIPO_DOCUMENTO } from '@/src/utils/studyHelpers';
+import {
+  CORES_SUGESTAO_TAG,
+  formatarContagemUnidades,
+  MAX_TAGS_USUARIO,
+  obterCorTagSegura,
+  ROTULOS_TIPO_DOCUMENTO,
+} from '@/src/utils/studyHelpers';
 
 interface UploadVadeMecumModalProps {
   aberto: boolean;
@@ -42,10 +50,12 @@ const TIPOS_OPCOES: TipoDocumento[] = [
 ];
 
 export const UploadVadeMecumModal: React.FC<UploadVadeMecumModalProps> = ({ aberto, onFechar }) => {
-  const { importarCodigosConfirmados, abrirArtigoNoLeitor, mostrarToast } = useLeiSecaStore();
+  const { importarCodigosConfirmados, abrirArtigoNoLeitor, criarTag, mostrarToast } =
+    useLeiSecaStore();
   const inputFileRef = useRef<HTMLInputElement>(null);
 
   const pastas = useLiveQuery(() => db.pastas.orderBy('ordem').toArray(), []) || [];
+  const tagsUsuario = useLiveQuery(() => db.tags.orderBy('nome').toArray(), []) || [];
 
   const [arrastando, setArrastando] = useState(false);
   const [etapa, setEtapa] = useState<'selecao' | 'processando' | 'revisao'>('selecao');
@@ -57,6 +67,8 @@ export const UploadVadeMecumModal: React.FC<UploadVadeMecumModalProps> = ({ aber
   const [resultado, setResultado] = useState<ResultadoExtracaoArquivo | null>(null);
   const [tipoDocumento, setTipoDocumento] = useState<TipoDocumento>('vade_mecum');
   const [pastaDestinoId, setPastaDestinoId] = useState<string>(ID_PASTAS_RAIZ.vade_mecum);
+  const [tagsImportacao, setTagsImportacao] = useState<string[]>([]);
+  const [novaTagImportNome, setNovaTagImportNome] = useState('');
   const [codigosRevisao, setCodigosRevisao] = useState<CodigoDetectado[]>([]);
   const [dividindoId, setDividindoId] = useState<string | null>(null);
   const [ajustandoLimitesId, setAjustandoLimitesId] = useState<string | null>(null);
@@ -86,6 +98,8 @@ export const UploadVadeMecumModal: React.FC<UploadVadeMecumModalProps> = ({ aber
     setMensagemProgresso('');
     setErro(null);
     setResultado(null);
+    setTagsImportacao([]);
+    setNovaTagImportNome('');
     setCodigosRevisao([]);
     setDividindoId(null);
     setAjustandoLimitesId(null);
@@ -253,6 +267,7 @@ export const UploadVadeMecumModal: React.FC<UploadVadeMecumModalProps> = ({ aber
           sigla: c.sigla,
           texto: c.texto,
           fonteArquivo: resultado?.nomeArquivo,
+          ...(tagsImportacao.length > 0 ? { tags: tagsImportacao } : {}),
         })),
         parseados,
         {
@@ -473,6 +488,135 @@ export const UploadVadeMecumModal: React.FC<UploadVadeMecumModalProps> = ({ aber
                     Cada código listado abaixo será criado como uma subpasta organizada dentro da pasta escolhida (ex.: Vade Mecum / Constituição Federal).
                   </p>
                 )}
+
+                <div className="sm:col-span-2 border-t border-[var(--border-hairline)] pt-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+                      <TagIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      Tags para estes códigos (opcional)
+                    </span>
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      {tagsUsuario.length}/{MAX_TAGS_USUARIO} tags na conta
+                    </span>
+                  </div>
+
+                  {tagsUsuario.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {tagsUsuario.map((tGer) => {
+                        const ativa = tagsImportacao.some(
+                          (t) => t.toLowerCase() === tGer.nome.toLowerCase()
+                        );
+                        return (
+                          <button
+                            key={tGer.id}
+                            type="button"
+                            onClick={() =>
+                              setTagsImportacao((prev) =>
+                                prev.some((t) => t.toLowerCase() === tGer.nome.toLowerCase())
+                                  ? prev.filter((t) => t.toLowerCase() !== tGer.nome.toLowerCase())
+                                  : [...prev, tGer.nome].slice(0, MAX_TAGS_USUARIO)
+                              )
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors cursor-pointer ${
+                              ativa
+                                ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-medium text-[var(--text-primary)]'
+                                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                            }`}
+                          >
+                            <span
+                              className="h-2 w-2 rounded-full shrink-0"
+                              style={{ backgroundColor: obterCorTagSegura(tGer.cor) }}
+                            />
+                            <span>#{tGer.nome}</span>
+                            {ativa && (
+                              <Check className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {tagsUsuario.length < MAX_TAGS_USUARIO && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={novaTagImportNome}
+                        onChange={(e) => setNovaTagImportNome(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void (async () => {
+                              const limpa = novaTagImportNome.trim();
+                              if (!limpa) return;
+                              const existente = tagsUsuario.find(
+                                (t) => t.nome.trim().toLowerCase() === limpa.toLowerCase()
+                              );
+                              if (existente) {
+                                setTagsImportacao((prev) =>
+                                  prev.some((t) => t.toLowerCase() === existente.nome.toLowerCase())
+                                    ? prev
+                                    : [...prev, existente.nome].slice(0, MAX_TAGS_USUARIO)
+                                );
+                                setNovaTagImportNome('');
+                                return;
+                              }
+                              const cor =
+                                CORES_SUGESTAO_TAG[tagsUsuario.length % CORES_SUGESTAO_TAG.length];
+                              const res = await criarTag({ nome: limpa, cor });
+                              if (!res.sucesso || !res.tag) {
+                                mostrarToast(res.erro || 'Não foi possível criar a tag.', 'erro');
+                                return;
+                              }
+                              setTagsImportacao((prev) =>
+                                [...prev, res.tag!.nome].slice(0, MAX_TAGS_USUARIO)
+                              );
+                              setNovaTagImportNome('');
+                            })();
+                          }
+                        }}
+                        placeholder="Criar nova tag (ex: OAB, Revisão)..."
+                        className="w-full max-w-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--text-primary)]"
+                      />
+                      <button
+                        type="button"
+                        disabled={!novaTagImportNome.trim()}
+                        onClick={async () => {
+                          const limpa = novaTagImportNome.trim();
+                          if (!limpa) return;
+                          const existente = tagsUsuario.find(
+                            (t) => t.nome.trim().toLowerCase() === limpa.toLowerCase()
+                          );
+                          if (existente) {
+                            setTagsImportacao((prev) =>
+                              prev.some((t) => t.toLowerCase() === existente.nome.toLowerCase())
+                                ? prev
+                                : [...prev, existente.nome].slice(0, MAX_TAGS_USUARIO)
+                            );
+                            setNovaTagImportNome('');
+                            return;
+                          }
+                          const cor =
+                            CORES_SUGESTAO_TAG[tagsUsuario.length % CORES_SUGESTAO_TAG.length];
+                          const res = await criarTag({ nome: limpa, cor });
+                          if (!res.sucesso || !res.tag) {
+                            mostrarToast(res.erro || 'Não foi possível criar a tag.', 'erro');
+                            return;
+                          }
+                          setTagsImportacao((prev) =>
+                            [...prev, res.tag!.nome].slice(0, MAX_TAGS_USUARIO)
+                          );
+                          setNovaTagImportNome('');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                        Criar e aplicar
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)]">

@@ -49,13 +49,16 @@ import type {
   RegistroAlteracaoSenado,
   ResumoUltimaAtualizacaoSenado,
   StatusEstudo,
+  Tag,
   TipoDocumento,
 } from '@/src/types/domain';
 import { validarCorCssSegura } from '@/src/utils/security';
 import {
   calcularProximaRevisao,
+  COR_TAG_PADRAO,
   derivarPaletaMarcador,
   MAX_CORES_PERSONALIZADAS,
+  MAX_TAGS_USUARIO,
   normalizarCorHex6,
 } from '@/src/utils/studyHelpers';
 
@@ -81,7 +84,7 @@ export interface NotificacaoToast {
   tipo: 'sucesso' | 'erro' | 'info';
 }
 
-export type AbaConfiguracoes = 'geral' | 'marcadores' | 'senado' | 'armazenamento';
+export type AbaConfiguracoes = 'geral' | 'marcadores' | 'tags' | 'senado' | 'armazenamento';
 
 export interface ResumoSincAutoSenado {
   executadaEm: number;
@@ -108,6 +111,7 @@ export interface ItemImportacao {
   senadoHashConteudo?: string;
   ultimaSincronizacaoEm?: number;
   historicoAlteracoesSenado?: RegistroAlteracaoSenado[];
+  tags?: string[];
 }
 
 export interface StatusAtualizacaoSenado {
@@ -261,6 +265,14 @@ interface LeiSecaState {
   criarColecao: (nome: string, descricao?: string) => Promise<Colecao>;
   alternarArtigoEmColecao: (colecaoId: string, artigoId: string) => Promise<void>;
   excluirColecao: (colecaoId: string) => Promise<void>;
+
+  criarTag: (dados: { nome: string; cor?: string }) => Promise<{ sucesso: boolean; tag?: Tag; erro?: string }>;
+  atualizarTag: (tagId: string, dados: { nome?: string; cor?: string }) => Promise<{ sucesso: boolean; erro?: string }>;
+  excluirTag: (tagId: string) => Promise<void>;
+  alternarTagCodigo: (codigoId: string, nomeTag: string) => Promise<void>;
+  alternarTagArtigo: (artigoId: string, nomeTag: string) => Promise<void>;
+  alternarTagMapaMental: (mapaId: string, nomeTag: string) => Promise<void>;
+  alternarTagColecao: (colecaoId: string, nomeTag: string) => Promise<void>;
 
   salvarEdicaoManualArtigo: (
     artigoId: string,
@@ -1041,6 +1053,12 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
         }
       }
 
+      const tagsLimpas = Array.isArray(item.tags)
+        ? Array.from(
+            new Set(item.tags.map((t) => t.trim().slice(0, 40)).filter(Boolean))
+          ).slice(0, MAX_TAGS_USUARIO)
+        : undefined;
+
       const codigo: Codigo = {
         id: codigoId,
         nome: item.nome.trim() || 'Documento Importado',
@@ -1055,6 +1073,7 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
         senadoHashConteudo: item.senadoHashConteudo,
         ultimaSincronizacaoEm: item.ultimaSincronizacaoEm,
         historicoAlteracoesSenado: item.historicoAlteracoesSenado,
+        ...(tagsLimpas && tagsLimpas.length > 0 ? { tags: tagsLimpas } : {}),
         textoBrutoOriginal: item.textoRaw || item.texto,
         hifenizacaoVersao: 3,
         totalArtigos: artigos.length,
@@ -1858,8 +1877,16 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
   salvarAnotacao: async (dados) => {
     const agora = Date.now();
     const existente = dados.id ? await db.anotacoes.get(dados.id) : undefined;
+    const tagsLimpas = Array.from(
+      new Set(
+        (dados.tags || [])
+          .map((t) => t.trim().slice(0, 40))
+          .filter(Boolean)
+      )
+    ).slice(0, MAX_TAGS_USUARIO);
     const anotacao: Anotacao = {
       ...dados,
+      tags: tagsLimpas,
       id: existente?.id || dados.id || novoId('ant'),
       criadoEm: existente?.criadoEm || agora,
       atualizadoEm: agora,
@@ -1867,12 +1894,20 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
 
     await db.transaction('rw', [db.anotacoes, db.tags], async () => {
       await db.anotacoes.put(anotacao);
+      let totalTags = await db.tags.count();
       for (const nomeTag of anotacao.tags) {
         const limpa = nomeTag.trim();
         if (!limpa) continue;
         const jaTem = await db.tags.where('nome').equalsIgnoreCase(limpa).first();
-        if (!jaTem) {
-          await db.tags.put({ id: novoId('tag'), nome: limpa, criadoEm: agora });
+        if (!jaTem && totalTags < MAX_TAGS_USUARIO) {
+          await db.tags.put({
+            id: novoId('tag'),
+            nome: limpa,
+            cor: COR_TAG_PADRAO,
+            criadoEm: agora,
+            atualizadoEm: agora,
+          });
+          totalTags += 1;
         }
       }
     });
@@ -2004,6 +2039,322 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
   excluirColecao: async (colecaoId) => {
     await db.colecoes.delete(colecaoId);
     get().mostrarToast('Coleção removida.', 'info');
+  },
+
+  criarTag: async ({ nome, cor }) => {
+    const nomeLimpo = nome.trim().slice(0, 40);
+    if (!nomeLimpo) {
+      return { sucesso: false, erro: 'Digite um nome para a tag.' };
+    }
+
+    const existentes = await db.tags.toArray();
+    if (existentes.some((t) => t.nome.trim().toLowerCase() === nomeLimpo.toLowerCase())) {
+      return { sucesso: false, erro: 'Já existe uma tag com este nome.' };
+    }
+    if (existentes.length >= MAX_TAGS_USUARIO) {
+      return {
+        sucesso: false,
+        erro: `Limite máximo de ${MAX_TAGS_USUARIO} tags atingido.`,
+      };
+    }
+
+    const agora = Date.now();
+    const novaTag: Tag = {
+      id: novoId('tag'),
+      nome: nomeLimpo,
+      cor: normalizarCorHex6(cor || COR_TAG_PADRAO, COR_TAG_PADRAO),
+      criadoEm: agora,
+      atualizadoEm: agora,
+    };
+    await db.tags.put(novaTag);
+    return { sucesso: true, tag: novaTag };
+  },
+
+  atualizarTag: async (tagId, dados) => {
+    const tagAtual = await db.tags.get(tagId);
+    if (!tagAtual) {
+      return { sucesso: false, erro: 'Tag não encontrada.' };
+    }
+
+    const agora = Date.now();
+    const nomeLimpo =
+      typeof dados.nome === 'string' ? dados.nome.trim().slice(0, 40) : tagAtual.nome;
+
+    if (!nomeLimpo) {
+      return { sucesso: false, erro: 'O nome da tag não pode ficar vazio.' };
+    }
+
+    const todas = await db.tags.toArray();
+    if (
+      todas.some(
+        (t) => t.id !== tagId && t.nome.trim().toLowerCase() === nomeLimpo.toLowerCase()
+      )
+    ) {
+      return { sucesso: false, erro: 'Já existe outra tag com este nome.' };
+    }
+
+    const corFinal =
+      typeof dados.cor === 'string'
+        ? normalizarCorHex6(dados.cor, tagAtual.cor || COR_TAG_PADRAO)
+        : tagAtual.cor || COR_TAG_PADRAO;
+
+    const nomeAnteriorLower = tagAtual.nome.trim().toLowerCase();
+    const renomeou = nomeLimpo !== tagAtual.nome;
+
+    await db.transaction(
+      'rw',
+      [db.tags, db.codigos, db.artigos, db.mapasMentais, db.anotacoes, db.colecoes],
+      async () => {
+        await db.tags.put({
+          ...tagAtual,
+          nome: nomeLimpo,
+          cor: corFinal,
+          atualizadoEm: agora,
+        });
+
+        if (renomeou) {
+          const substituir = (lista?: string[]) =>
+            Array.isArray(lista)
+              ? Array.from(
+                  new Set(
+                    lista.map((item) =>
+                      item.trim().toLowerCase() === nomeAnteriorLower ? nomeLimpo : item
+                    )
+                  )
+                )
+              : lista;
+
+          const [codigos, artigosComTags, mapas, anotacoes, colecoes] = await Promise.all([
+            db.codigos.toArray(),
+            db.artigos.filter((a) => Array.isArray(a.tags) && a.tags.length > 0).toArray(),
+            db.mapasMentais.toArray(),
+            db.anotacoes.toArray(),
+            db.colecoes.toArray(),
+          ]);
+
+          const codigosAlterados = codigos.filter((c) =>
+            c.tags?.some((t) => t.trim().toLowerCase() === nomeAnteriorLower)
+          );
+          if (codigosAlterados.length > 0) {
+            await db.codigos.bulkPut(
+              codigosAlterados.map((c) => ({
+                ...c,
+                tags: substituir(c.tags),
+                atualizadoEm: agora,
+              }))
+            );
+          }
+
+          const artigosAlterados = artigosComTags.filter((a) =>
+            a.tags?.some((t) => t.trim().toLowerCase() === nomeAnteriorLower)
+          );
+          if (artigosAlterados.length > 0) {
+            await db.artigos.bulkPut(
+              artigosAlterados.map((a) => ({
+                ...a,
+                tags: substituir(a.tags),
+                atualizadoEm: agora,
+              }))
+            );
+          }
+
+          const mapasAlterados = mapas.filter((m) =>
+            m.tags?.some((t) => t.trim().toLowerCase() === nomeAnteriorLower)
+          );
+          if (mapasAlterados.length > 0) {
+            await db.mapasMentais.bulkPut(
+              mapasAlterados.map((m) => ({
+                ...m,
+                tags: substituir(m.tags),
+                atualizadoEm: agora,
+              }))
+            );
+          }
+
+          const anotacoesAlteradas = anotacoes.filter((a) =>
+            a.tags.some((t) => t.trim().toLowerCase() === nomeAnteriorLower)
+          );
+          if (anotacoesAlteradas.length > 0) {
+            await db.anotacoes.bulkPut(
+              anotacoesAlteradas.map((a) => ({
+                ...a,
+                tags: substituir(a.tags) || [],
+                atualizadoEm: agora,
+              }))
+            );
+          }
+
+          const colecoesAlteradas = colecoes.filter((col) =>
+            col.tags?.some((t) => t.trim().toLowerCase() === nomeAnteriorLower)
+          );
+          if (colecoesAlteradas.length > 0) {
+            await db.colecoes.bulkPut(
+              colecoesAlteradas.map((col) => ({
+                ...col,
+                tags: substituir(col.tags),
+                atualizadoEm: agora,
+              }))
+            );
+          }
+        }
+      }
+    );
+
+    return { sucesso: true };
+  },
+
+  excluirTag: async (tagId) => {
+    const tagAtual = await db.tags.get(tagId);
+    if (!tagAtual) return;
+    const alvoLower = tagAtual.nome.trim().toLowerCase();
+    const agora = Date.now();
+
+    await db.transaction(
+      'rw',
+      [db.tags, db.codigos, db.artigos, db.mapasMentais, db.anotacoes, db.colecoes],
+      async () => {
+        await db.tags.delete(tagId);
+
+        const [codigos, artigosComTags, mapas, anotacoes, colecoes] = await Promise.all([
+          db.codigos.toArray(),
+          db.artigos.filter((a) => Array.isArray(a.tags) && a.tags.length > 0).toArray(),
+          db.mapasMentais.toArray(),
+          db.anotacoes.toArray(),
+          db.colecoes.toArray(),
+        ]);
+
+        const codigosAlterados = codigos.filter((c) =>
+          c.tags?.some((t) => t.trim().toLowerCase() === alvoLower)
+        );
+        if (codigosAlterados.length > 0) {
+          await db.codigos.bulkPut(
+            codigosAlterados.map((c) => ({
+              ...c,
+              tags: (c.tags || []).filter((t) => t.trim().toLowerCase() !== alvoLower),
+              atualizadoEm: agora,
+            }))
+          );
+        }
+
+        const artigosAlterados = artigosComTags.filter((a) =>
+          a.tags?.some((t) => t.trim().toLowerCase() === alvoLower)
+        );
+        if (artigosAlterados.length > 0) {
+          await db.artigos.bulkPut(
+            artigosAlterados.map((a) => ({
+              ...a,
+              tags: (a.tags || []).filter((t) => t.trim().toLowerCase() !== alvoLower),
+              atualizadoEm: agora,
+            }))
+          );
+        }
+
+        const mapasAlterados = mapas.filter((m) =>
+          m.tags?.some((t) => t.trim().toLowerCase() === alvoLower)
+        );
+        if (mapasAlterados.length > 0) {
+          await db.mapasMentais.bulkPut(
+            mapasAlterados.map((m) => ({
+              ...m,
+              tags: (m.tags || []).filter((t) => t.trim().toLowerCase() !== alvoLower),
+              atualizadoEm: agora,
+            }))
+          );
+        }
+
+        const anotacoesAlteradas = anotacoes.filter((a) =>
+          a.tags.some((t) => t.trim().toLowerCase() === alvoLower)
+        );
+        if (anotacoesAlteradas.length > 0) {
+          await db.anotacoes.bulkPut(
+            anotacoesAlteradas.map((a) => ({
+              ...a,
+              tags: a.tags.filter((t) => t.trim().toLowerCase() !== alvoLower),
+              atualizadoEm: agora,
+            }))
+          );
+        }
+
+        const colecoesAlteradas = colecoes.filter((col) =>
+          col.tags?.some((t) => t.trim().toLowerCase() === alvoLower)
+        );
+        if (colecoesAlteradas.length > 0) {
+          await db.colecoes.bulkPut(
+            colecoesAlteradas.map((col) => ({
+              ...col,
+              tags: (col.tags || []).filter((t) => t.trim().toLowerCase() !== alvoLower),
+              atualizadoEm: agora,
+            }))
+          );
+        }
+      }
+    );
+
+    get().mostrarToast(`Tag "#${tagAtual.nome}" removida.`, 'info');
+  },
+
+  alternarTagCodigo: async (codigoId, nomeTag) => {
+    const cod = await db.codigos.get(codigoId);
+    if (!cod) return;
+    const limpa = nomeTag.trim();
+    if (!limpa) return;
+    const atuais = Array.isArray(cod.tags) ? cod.tags : [];
+    const existe = atuais.some((t) => t.toLowerCase() === limpa.toLowerCase());
+    const novas = existe
+      ? atuais.filter((t) => t.toLowerCase() !== limpa.toLowerCase())
+      : [...atuais, limpa].slice(0, MAX_TAGS_USUARIO);
+    await db.codigos.update(codigoId, {
+      tags: novas,
+      atualizadoEm: Date.now(),
+    });
+  },
+
+  alternarTagArtigo: async (artigoId, nomeTag) => {
+    const art = await db.artigos.get(artigoId);
+    if (!art) return;
+    const limpa = nomeTag.trim();
+    if (!limpa) return;
+    const atuais = Array.isArray(art.tags) ? art.tags : [];
+    const existe = atuais.some((t) => t.toLowerCase() === limpa.toLowerCase());
+    const novas = existe
+      ? atuais.filter((t) => t.toLowerCase() !== limpa.toLowerCase())
+      : [...atuais, limpa].slice(0, MAX_TAGS_USUARIO);
+    await db.artigos.update(artigoId, {
+      tags: novas,
+      atualizadoEm: Date.now(),
+    });
+  },
+
+  alternarTagMapaMental: async (mapaId, nomeTag) => {
+    const mapa = await db.mapasMentais.get(mapaId);
+    if (!mapa) return;
+    const limpa = nomeTag.trim();
+    if (!limpa) return;
+    const atuais = Array.isArray(mapa.tags) ? mapa.tags : [];
+    const existe = atuais.some((t) => t.toLowerCase() === limpa.toLowerCase());
+    const novas = existe
+      ? atuais.filter((t) => t.toLowerCase() !== limpa.toLowerCase())
+      : [...atuais, limpa].slice(0, MAX_TAGS_USUARIO);
+    await db.mapasMentais.update(mapaId, {
+      tags: novas,
+      atualizadoEm: Date.now(),
+    });
+  },
+
+  alternarTagColecao: async (colecaoId, nomeTag) => {
+    const col = await db.colecoes.get(colecaoId);
+    if (!col) return;
+    const limpa = nomeTag.trim();
+    if (!limpa) return;
+    const atuais = Array.isArray(col.tags) ? col.tags : [];
+    const existe = atuais.some((t) => t.toLowerCase() === limpa.toLowerCase());
+    const novas = existe
+      ? atuais.filter((t) => t.toLowerCase() !== limpa.toLowerCase())
+      : [...atuais, limpa].slice(0, MAX_TAGS_USUARIO);
+    await db.colecoes.update(colecaoId, {
+      tags: novas,
+      atualizadoEm: Date.now(),
+    });
   },
 
   salvarEdicaoManualArtigo: async (artigoId, blocos, epigrafe) => {

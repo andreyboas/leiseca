@@ -134,7 +134,7 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
     expect(limpo.nested).toEqual({ ok: 'sim' });
   });
 
-  it('prepara Codigo sem textoBrutoOriginal e respeita limites de string', () => {
+  it('prepara Codigo sem textoBrutoOriginal, limita strings e limita tags em 5 únicas', () => {
     const codigo: Codigo = {
       id: 'cod_1',
       nome: 'C'.repeat(500),
@@ -142,6 +142,7 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
       pastaId: 'pasta_raiz_vade_mecum',
       tipoDocumento: 'lei_codigo',
       textoBrutoOriginal: 'TEXTO GIGANTE QUE NAO DEVE IR PARA O DOCUMENTO',
+      tags: ['Constitucional', 'STF', 'Constitucional', 'Penal', 'Civil', 'Processo', 'Extra'],
       totalArtigos: 10,
       ordem: 0,
       criadoEm: 1000,
@@ -153,9 +154,10 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
     expect(docNuvem.ownerUid).toBe(uid);
     expect('textoBrutoOriginal' in docNuvem).toBe(false);
     expect((docNuvem.nome as string).length).toBe(400);
+    expect(docNuvem.tags).toEqual(['Constitucional', 'STF', 'Penal', 'Civil', 'Processo']);
   });
 
-  it('prepara Artigo sem rawText/text e limita blocos e textoIntegral', () => {
+  it('prepara Artigo sem rawText/text, limita blocos e textoIntegral e limita tags em 5 únicas', () => {
     const artigo: Artigo = {
       id: 'art_1',
       codigoId: 'cod_1',
@@ -167,6 +169,7 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
       textoIntegral: 'X'.repeat(300000),
       rawText: 'RAW',
       text: 'TEXT',
+      tags: ['OAB', 'STF', 'OAB', 'Garantias', 'Penal', 'Civil', 'Excedente'],
       favorito: true,
       atualizadoEm: 2000,
     };
@@ -175,6 +178,7 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
     expect('rawText' in docNuvem).toBe(false);
     expect('text' in docNuvem).toBe(false);
     expect((docNuvem.textoIntegral as string).length).toBe(250000);
+    expect(docNuvem.tags).toEqual(['OAB', 'STF', 'Garantias', 'Penal', 'Civil']);
     expect(docNuvem.ownerUid).toBe(uid);
   });
 
@@ -230,16 +234,25 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
     };
     expect(prepararGrifoNuvem(grifo, uid)?.ownerUid).toBe(uid);
 
-    expect(prepararTagNuvem({ id: 'tag_1', nome: 'STF', criadoEm: 1000 }, uid)?.nome).toBe('STF');
+    const tagDoc = prepararTagNuvem(
+      { id: 'tag_1', nome: 'STF', cor: '#8b5cf6', criadoEm: 1000, atualizadoEm: 2000 },
+      uid
+    );
+    expect(tagDoc?.nome).toBe('STF');
+    expect(tagDoc?.cor).toBe('#8b5cf6');
+    expect(tagDoc?.atualizadoEm).toBe(2000);
 
     const col: Colecao = {
       id: 'col_1',
       nome: 'Revisão Final',
+      tags: ['Prova', 'STF', 'Prova', 'Penal', 'Civil', 'Admin', 'Extra'],
       artigoIds: ['art_1', 'invalid$id'],
       criadoEm: 1000,
       atualizadoEm: 1000,
     };
-    expect(prepararColecaoNuvem(col, uid)?.artigoIds).toEqual(['art_1']);
+    const colDoc = prepararColecaoNuvem(col, uid);
+    expect(colDoc?.artigoIds).toEqual(['art_1']);
+    expect(colDoc?.tags).toEqual(['Prova', 'STF', 'Penal', 'Civil', 'Admin']);
 
     const prog: Progresso = {
       id: 'art_1',
@@ -254,6 +267,7 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
     const mapa: MapaMental = {
       id: 'mapa_1',
       titulo: 'Controle de Constitucionalidade',
+      tags: ['Constitucional', 'STF', 'OAB', 'Resumo', 'Final', 'Excedente'],
       nos: [
         {
           id: 'no_1',
@@ -268,7 +282,9 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
       criadoEm: 1000,
       atualizadoEm: 1000,
     };
-    expect(prepararMapaMentalNuvem(mapa, uid)?.ownerUid).toBe(uid);
+    const mapaDoc = prepararMapaMentalNuvem(mapa, uid);
+    expect(mapaDoc?.ownerUid).toBe(uid);
+    expect(mapaDoc?.tags).toEqual(['Constitucional', 'STF', 'OAB', 'Resumo', 'Final']);
   });
 
   it('ignora snapshots locais pendentes, ecos do mesmo dispositivo e adia puxadas durante mutações em voo', () => {

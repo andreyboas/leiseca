@@ -210,6 +210,7 @@ service cloud.firestore {
           'historicoAlteracoesSenado',
           'resumoUltimaAtualizacao',
           'hifenizacaoVersao',
+          'tags',
           'totalArtigos',
           'ordem',
           'criadoEm',
@@ -238,6 +239,7 @@ service cloud.firestore {
         && (!('historicoAlteracoesSenado' in data) || (data.historicoAlteracoesSenado is list && data.historicoAlteracoesSenado.size() <= 500 && (data.historicoAlteracoesSenado.size() == 0 || data.historicoAlteracoesSenado[0] is map)))
         && (!('resumoUltimaAtualizacao' in data) || (data.resumoUltimaAtualizacao is map))
         && (!('hifenizacaoVersao' in data) || (data.hifenizacaoVersao is number))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 5 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 100))))
         && data.totalArtigos is number
         && data.ordem is number
         && data.criadoEm is number
@@ -275,6 +277,7 @@ service cloud.firestore {
           'blocos',
           'textoIntegral',
           'reunioesHifen',
+          'tags',
           'favorito',
           'atualizadoEm',
           'createdAt',
@@ -298,6 +301,7 @@ service cloud.firestore {
         && data.textoIntegral is string
         && data.textoIntegral.size() <= 250000
         && (!('reunioesHifen' in data) || (data.reunioesHifen is list && data.reunioesHifen.size() <= 300 && (data.reunioesHifen.size() == 0 || data.reunioesHifen[0] is map)))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 5 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 100))))
         && data.favorito is bool
         && data.atualizadoEm is number;
     }
@@ -430,7 +434,9 @@ service cloud.firestore {
           'id',
           'ownerUid',
           'nome',
+          'cor',
           'criadoEm',
+          'atualizadoEm',
           'createdAt',
           'updatedAt'
         ])
@@ -438,7 +444,9 @@ service cloud.firestore {
         && data.nome is string
         && data.nome.size() >= 1
         && data.nome.size() <= 100
-        && data.criadoEm is number;
+        && (!('cor' in data) || (data.cor is string && data.cor.size() >= 4 && data.cor.size() <= 30))
+        && data.criadoEm is number
+        && (!('atualizadoEm' in data) || (data.atualizadoEm is number));
     }
 
     function isValidColecaoUsuario(data, userId, docId) {
@@ -457,6 +465,7 @@ service cloud.firestore {
           'ownerUid',
           'nome',
           'descricao',
+          'tags',
           'artigoIds',
           'criadoEm',
           'atualizadoEm',
@@ -468,6 +477,7 @@ service cloud.firestore {
         && data.nome.size() >= 1
         && data.nome.size() <= 200
         && (!('descricao' in data) || (data.descricao is string && data.descricao.size() <= 2000))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 5 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 100))))
         && data.artigoIds is list
         && data.artigoIds.size() <= 2000
         && (data.artigoIds.size() == 0 || data.artigoIds[0] is string)
@@ -533,6 +543,7 @@ service cloud.firestore {
           'titulo',
           'descricao',
           'codigoId',
+          'tags',
           'nos',
           'conexoes',
           'viewport',
@@ -547,6 +558,7 @@ service cloud.firestore {
         && data.titulo.size() <= 240
         && (!('descricao' in data) || (data.descricao is string && data.descricao.size() <= 2000))
         && (!('codigoId' in data) || (data.codigoId is string && data.codigoId.size() <= 128))
+        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 5 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 100))))
         && data.nos is list
         && data.nos.size() <= 500
         && (data.nos.size() == 0 || data.nos[0] is map)
@@ -684,6 +696,7 @@ service cloud.firestore {
             'historicoAlteracoesSenado',
             'resumoUltimaAtualizacao',
             'hifenizacaoVersao',
+            'tags',
             'totalArtigos',
             'ordem',
             'criadoEm',
@@ -724,6 +737,7 @@ service cloud.firestore {
             'blocos',
             'textoIntegral',
             'reunioesHifen',
+            'tags',
             'favorito',
             'atualizadoEm',
             'updatedAt'
@@ -824,7 +838,9 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'nome',
+            'cor',
             'criadoEm',
+            'atualizadoEm',
             'updatedAt'
           ])
           && exists(/databases/$(database)/documents/users/$(userId));
@@ -851,6 +867,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'nome',
             'descricao',
+            'tags',
             'artigoIds',
             'criadoEm',
             'atualizadoEm',
@@ -912,6 +929,7 @@ service cloud.firestore {
             'titulo',
             'descricao',
             'codigoId',
+            'tags',
             'nos',
             'conexoes',
             'viewport',

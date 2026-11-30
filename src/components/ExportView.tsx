@@ -187,7 +187,7 @@ export const ExportView: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 space-y-8">
+    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">

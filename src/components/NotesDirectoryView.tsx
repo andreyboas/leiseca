@@ -1,14 +1,14 @@
-import { ArrowUpRight, MessageSquareText, Search, Trash2 } from 'lucide-react';
+import { ArrowUpRight, MessageSquareText, Search, Tag as TagIcon, Trash2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookLoader } from '@/src/components/BookLoader';
 import { SafeHtmlContent } from '@/src/components/SafeHtmlContent';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
-import { formatarDataHoraBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
+import { formatarDataHoraBR, formatarRotuloUnidade, obterCorTagSegura } from '@/src/utils/studyHelpers';
 
 export const NotesDirectoryView: React.FC = () => {
-  const { configuracao, abrirArtigoNoLeitor, removerAnotacao } = useLeiSecaStore();
+  const { configuracao, abrirArtigoNoLeitor, removerAnotacao, definirAbaConfiguracoes, navegarPara } = useLeiSecaStore();
   const [busca, setBusca] = useState('');
   const [filtroCodigo, setFiltroCodigo] = useState('todos');
   const [filtroTag, setFiltroTag] = useState('todas');
@@ -26,6 +26,10 @@ export const NotesDirectoryView: React.FC = () => {
 
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
   const mapaArtigos = useMemo(() => new Map(artigos.map((a) => [a.id, a])), [artigos]);
+  const mapaTags = useMemo(
+    () => new Map(tags.map((t) => [t.nome.trim().toLowerCase(), t])),
+    [tags]
+  );
   const mapaCores = useMemo(
     () => new Map(configuracao.cores.map((c) => [c.id, c])),
     [configuracao.cores]
@@ -65,14 +69,28 @@ export const NotesDirectoryView: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-          Caderno de Anotações
-        </h1>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-          Consulte todas as notas vinculadas a trechos ou artigos, filtrando por código, tag ou cor do marca-texto.
-        </p>
+    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+            Caderno de Anotações
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Consulte todas as notas vinculadas a trechos ou artigos, filtrando por código, tag ou cor do marca-texto.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            definirAbaConfiguracoes('tags');
+            navegarPara('configuracoes');
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+        >
+          <TagIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          Gerenciar tags ({tags.length}/5)
+        </button>
       </div>
 
       {/* Barra de Filtros */}
@@ -174,7 +192,23 @@ export const NotesDirectoryView: React.FC = () => {
                     {nota.tags.length > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>{nota.tags.map((t) => `#${t}`).join(' ')}</span>
+                        <span className="inline-flex flex-wrap items-center gap-1">
+                          {nota.tags.map((t) => {
+                            const tagInfo = mapaTags.get(t.trim().toLowerCase());
+                            return (
+                              <span
+                                key={t}
+                                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                              >
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                                />
+                                #{t}
+                              </span>
+                            );
+                          })}
+                        </span>
                       </>
                     )}
                     <span aria-hidden="true">·</span>

@@ -6,7 +6,7 @@ import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { Artigo } from '@/src/types/domain';
 import { buscarArtigosRankeados } from '@/src/utils/librarySearch';
-import { formatarRotuloUnidade } from '@/src/utils/studyHelpers';
+import { formatarRotuloUnidade, obterCorTagSegura } from '@/src/utils/studyHelpers';
 
 function destacarTermo(texto: string, termo: string): React.ReactNode {
   const limpoTrim = termo.trim();
@@ -39,7 +39,12 @@ export const GlobalSearchModal: React.FC = () => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const codigos = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []) || [];
+  const tagsUsuario = useLiveQuery(() => db.tags.toArray(), []) || [];
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
+  const mapaTags = useMemo(
+    () => new Map(tagsUsuario.map((t) => [t.nome.trim().toLowerCase(), t])),
+    [tagsUsuario]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -180,10 +185,28 @@ export const GlobalSearchModal: React.FC = () => {
                   }}
                   className="w-full px-5 py-3.5 text-left hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-                    <span className="font-medium text-[var(--text-primary)]">
-                      {cod?.sigla || 'Doc'} · {destacarTermo(formatarRotuloUnidade(art, { curto: true }), consulta)}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {cod?.sigla || 'Doc'} · {destacarTermo(formatarRotuloUnidade(art, { curto: true }), consulta)}
+                      </span>
+                      {(art.tags?.length || 0) > 0 &&
+                        art.tags!.map((nomeTag) => {
+                          const tagInfo = mapaTags.get(nomeTag.trim().toLowerCase());
+                          return (
+                            <span
+                              key={nomeTag}
+                              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0 text-[10px] font-medium text-[var(--text-secondary)]"
+                            >
+                              <span
+                                className="h-1.5 w-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: obterCorTagSegura(tagInfo?.cor) }}
+                              />
+                              #{nomeTag}
+                            </span>
+                          );
+                        })}
+                    </div>
                     {art.epigrafe && art.tipoUnidade !== 'secao' && (
                       <span className="truncate">{art.epigrafe}</span>
                     )}

@@ -124,6 +124,7 @@ export interface Codigo {
   resumoUltimaAtualizacao?: ResumoUltimaAtualizacaoSenado;
   textoBrutoOriginal?: string;
   hifenizacaoVersao?: number;
+  tags?: string[];
   totalArtigos: number;
   ordem: number;
   criadoEm: number;
@@ -146,6 +147,7 @@ export interface Artigo {
   rawText?: string;
   text?: string;
   reunioesHifen?: RegistroHifenizacao[];
+  tags?: string[];
   favorito: boolean;
   atualizadoEm: number;
 }
@@ -186,13 +188,16 @@ export interface Anotacao {
 export interface Tag {
   id: string;
   nome: string;
+  cor?: string;
   criadoEm: number;
+  atualizadoEm?: number;
 }
 
 export interface Colecao {
   id: string;
   nome: string;
   descricao?: string;
+  tags?: string[];
   artigoIds: string[];
   criadoEm: number;
   atualizadoEm: number;
@@ -324,6 +329,7 @@ export interface MapaMental {
   titulo: string;
   descricao?: string;
   codigoId?: string;
+  tags?: string[];
   nos: NoMapaMental[];
   conexoes: ConexaoMapaMental[];
   viewport?: {

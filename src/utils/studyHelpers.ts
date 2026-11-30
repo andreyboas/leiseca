@@ -207,6 +207,8 @@ export function formatarContagemUnidades(
 }
 
 export const MAX_CORES_PERSONALIZADAS = 5;
+export const MAX_TAGS_USUARIO = 5;
+export const COR_TAG_PADRAO = '#3b82f6';
 
 export const CORES_SUGESTAO_MARCADOR = [
   '#a855f7', // Roxo
@@ -218,6 +220,21 @@ export const CORES_SUGESTAO_MARCADOR = [
   '#06b6d4', // Ciano
   '#64748b', // Grafite
 ] as const;
+
+export const CORES_SUGESTAO_TAG = [
+  '#3b82f6', // Azul
+  '#10b981', // Esmeralda
+  '#f59e0b', // Âmbar
+  '#8b5cf6', // Violeta
+  '#ef4444', // Vermelho
+  '#06b6d4', // Ciano
+  '#ec4899', // Rosa
+  '#64748b', // Grafite
+] as const;
+
+export function obterCorTagSegura(cor?: string): string {
+  return normalizarCorHex6(cor || COR_TAG_PADRAO, COR_TAG_PADRAO);
+}
 
 export function normalizarCorHex6(corBruta: string, fallback = '#a855f7'): string {
   if (typeof corBruta !== 'string') return fallback;

@@ -92,10 +92,14 @@ export function pontuarArtigoParaBusca(art: Artigo, consulta: string): number | 
   const processoNorm = art.subtipoMeta?.numeroProcesso
     ? normalizarTextoBusca(art.subtipoMeta.numeroProcesso)
     : '';
+  const tagsMatch =
+    Array.isArray(art.tags) &&
+    art.tags.some((t) => normalizarTextoBusca(t).includes(termoNorm));
 
   if (
     (epigrafeNorm && epigrafeNorm.includes(termoNorm)) ||
-    (processoNorm && processoNorm.includes(termoNorm))
+    (processoNorm && processoNorm.includes(termoNorm)) ||
+    tagsMatch
   ) {
     return 3;
   }
@@ -180,7 +184,9 @@ export function codigoCorrespondeBusca(codigo: Codigo, consulta: string): boolea
   if (!termoNorm) return true;
   return (
     normalizarTextoBusca(codigo.nome).includes(termoNorm) ||
-    normalizarTextoBusca(codigo.sigla).includes(termoNorm)
+    normalizarTextoBusca(codigo.sigla).includes(termoNorm) ||
+    (Array.isArray(codigo.tags) &&
+      codigo.tags.some((t) => normalizarTextoBusca(t).includes(termoNorm)))
   );
 }
 
