@@ -1,6 +1,7 @@
 import { ArrowUpRight, MessageSquareText, Search, Trash2 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { BookLoader } from '@/src/components/BookLoader';
 import { SafeHtmlContent } from '@/src/components/SafeHtmlContent';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
@@ -13,11 +14,15 @@ export const NotesDirectoryView: React.FC = () => {
   const [filtroTag, setFiltroTag] = useState('todas');
   const [filtroCor, setFiltroCor] = useState('todas');
 
-  const codigos = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []) || [];
-  const artigos = useLiveQuery(() => db.artigos.toArray(), []) || [];
-  const anotacoes =
-    useLiveQuery(() => db.anotacoes.orderBy('atualizadoEm').reverse().toArray(), []) || [];
-  const tags = useLiveQuery(() => db.tags.orderBy('nome').toArray(), []) || [];
+  const codigosRaw = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []);
+  const artigosRaw = useLiveQuery(() => db.artigos.toArray(), []);
+  const anotacoesRaw = useLiveQuery(() => db.anotacoes.orderBy('atualizadoEm').reverse().toArray(), []);
+  const tagsRaw = useLiveQuery(() => db.tags.orderBy('nome').toArray(), []);
+
+  const codigos = codigosRaw || [];
+  const artigos = artigosRaw || [];
+  const anotacoes = anotacoesRaw || [];
+  const tags = tagsRaw || [];
 
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
   const mapaArtigos = useMemo(() => new Map(artigos.map((a) => [a.id, a])), [artigos]);
@@ -44,6 +49,20 @@ export const NotesDirectoryView: React.FC = () => {
       return true;
     });
   }, [anotacoes, filtroCodigo, filtroCor, filtroTag, busca, mapaArtigos]);
+
+  const carregandoAnotacoes =
+    codigosRaw === undefined ||
+    artigosRaw === undefined ||
+    anotacoesRaw === undefined ||
+    tagsRaw === undefined;
+
+  if (carregandoAnotacoes) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <BookLoader size="md" mostrarTexto texto="Carregando anotações e marcadores…" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 space-y-6">

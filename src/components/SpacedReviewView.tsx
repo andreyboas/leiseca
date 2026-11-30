@@ -1,6 +1,7 @@
 import { ArrowUpRight, CalendarClock, Check, RotateCcw } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { BookLoader } from '@/src/components/BookLoader';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import { formatarDataBR, formatarIntervaloDias, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
@@ -9,9 +10,16 @@ export const SpacedReviewView: React.FC = () => {
   const { registrarRevisaoEspacada, abrirArtigoNoLeitor, mostrarToast } = useLeiSecaStore();
   const [expandidos, setExpandidos] = useState<Record<string, boolean>>({});
 
-  const progressos = useLiveQuery(() => db.progressos.where('status').equals('revisar').toArray(), []) || [];
-  const codigos = useLiveQuery(() => db.codigos.toArray(), []) || [];
-  const artigos = useLiveQuery(() => db.artigos.toArray(), []) || [];
+  const progressosRaw = useLiveQuery(
+    () => db.progressos.where('status').equals('revisar').toArray(),
+    []
+  );
+  const codigosRaw = useLiveQuery(() => db.codigos.toArray(), []);
+  const artigosRaw = useLiveQuery(() => db.artigos.toArray(), []);
+
+  const progressos = progressosRaw || [];
+  const codigos = codigosRaw || [];
+  const artigos = artigosRaw || [];
 
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
   const mapaArtigos = useMemo(() => new Map(artigos.map((a) => [a.id, a])), [artigos]);
@@ -34,6 +42,17 @@ export const SpacedReviewView: React.FC = () => {
       'sucesso'
     );
   };
+
+  const carregandoRevisao =
+    progressosRaw === undefined || codigosRaw === undefined || artigosRaw === undefined;
+
+  if (carregandoRevisao) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <BookLoader size="md" mostrarTexto texto="Carregando fila de revisão…" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-8 space-y-8">

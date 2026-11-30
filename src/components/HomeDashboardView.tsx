@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { BookLoader } from '@/src/components/BookLoader';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { db, obterDataHojeISO } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
@@ -35,11 +36,17 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     atualizarMetaDiaria,
   } = useLeiSecaStore();
 
-  const codigos = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []) || [];
-  const colecoes = useLiveQuery(() => db.colecoes.toArray(), []) || [];
-  const totalGrifos = useLiveQuery(() => db.grifos.count(), []) ?? 0;
-  const totalAnotacoes = useLiveQuery(() => db.anotacoes.count(), []) ?? 0;
-  const progressos = useLiveQuery(() => db.progressos.toArray(), []) || [];
+  const codigosRaw = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []);
+  const colecoesRaw = useLiveQuery(() => db.colecoes.toArray(), []);
+  const totalGrifosRaw = useLiveQuery(() => db.grifos.count(), []);
+  const totalAnotacoesRaw = useLiveQuery(() => db.anotacoes.count(), []);
+  const progressosRaw = useLiveQuery(() => db.progressos.toArray(), []);
+
+  const codigos = codigosRaw || [];
+  const colecoes = colecoesRaw || [];
+  const totalGrifos = totalGrifosRaw ?? 0;
+  const totalAnotacoes = totalAnotacoesRaw ?? 0;
+  const progressos = progressosRaw || [];
 
   const ultimosProgressos = useMemo(
     () =>
@@ -49,13 +56,14 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     [progressos]
   );
 
-  const ultimosArtigos =
-    useLiveQuery(async () => {
-      if (ultimosProgressos.length === 0) return [];
-      const ids = ultimosProgressos.map((p) => p.artigoId);
-      const arts = await db.artigos.bulkGet(ids);
-      return arts.filter((a): a is NonNullable<typeof a> => !!a);
-    }, [ultimosProgressos]) || [];
+  const ultimosArtigosRaw = useLiveQuery(async () => {
+    if (progressosRaw === undefined) return undefined;
+    if (ultimosProgressos.length === 0) return [];
+    const ids = ultimosProgressos.map((p) => p.artigoId);
+    const arts = await db.artigos.bulkGet(ids);
+    return arts.filter((a): a is NonNullable<typeof a> => !!a);
+  }, [progressosRaw, ultimosProgressos]);
+  const ultimosArtigos = ultimosArtigosRaw || [];
 
   const mapaCodigos = useMemo(() => new Map(codigos.map((c) => [c.id, c])), [codigos]);
   const mapaProgresso = useMemo(
@@ -63,7 +71,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     [progressos]
   );
 
-  const cfgLive = useLiveQuery(() => db.configuracoes.get('default'), []);
+  const cfgLive = useLiveQuery(async () => (await db.configuracoes.get('default')) ?? null, []);
   const historicoDiario = cfgLive?.historicoDiario ?? configuracao.historicoDiario;
 
   const hojeISO = obterDataHojeISO();
@@ -245,6 +253,23 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   const mensagemBoasVindas = primeiroNome
     ? `${saudacaoHorario}, ${primeiroNome}!`
     : `${saudacaoHorario}!`;
+
+  const carregandoPainel =
+    codigosRaw === undefined ||
+    colecoesRaw === undefined ||
+    totalGrifosRaw === undefined ||
+    totalAnotacoesRaw === undefined ||
+    progressosRaw === undefined ||
+    ultimosArtigosRaw === undefined ||
+    cfgLive === undefined;
+
+  if (carregandoPainel) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <BookLoader size="md" mostrarTexto texto="Carregando painel e progresso…" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 space-y-8">

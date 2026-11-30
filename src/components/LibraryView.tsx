@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { BookLoader } from '@/src/components/BookLoader';
 import { BrandLogo } from '@/src/components/BrandLogo';
 import { db } from '@/src/db/database';
 import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
@@ -62,11 +63,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     navegarPara,
   } = useLeiSecaStore();
 
-  const pastas = useLiveQuery(() => db.pastas.orderBy('ordem').toArray(), []) || [];
-  const codigos = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []) || [];
-  const progressos = useLiveQuery(() => db.progressos.toArray(), []) || [];
-  const colecoes = useLiveQuery(() => db.colecoes.toArray(), []) || [];
-  const artigos = useLiveQuery(() => db.artigos.toArray(), []) || [];
+  const pastasRaw = useLiveQuery(() => db.pastas.orderBy('ordem').toArray(), []);
+  const codigosRaw = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []);
+  const progressosRaw = useLiveQuery(() => db.progressos.toArray(), []);
+  const colecoesRaw = useLiveQuery(() => db.colecoes.toArray(), []);
+  const artigosRaw = useLiveQuery(() => db.artigos.toArray(), []);
+
+  const pastas = pastasRaw || [];
+  const codigos = codigosRaw || [];
+  const progressos = progressosRaw || [];
+  const colecoes = colecoesRaw || [];
+  const artigos = artigosRaw || [];
 
   const [pastaAtualId, setPastaAtualId] = useState<string | null>(null);
   const [pastasExpandidas, setPastasExpandidas] = useState<Record<string, boolean>>({});
@@ -680,6 +687,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const pastaAtual = pastaAtualId ? mapaPastas.get(pastaAtualId) : undefined;
   const pastaPaiId = pastaAtual?.parentId || null;
+
+  const carregandoBiblioteca =
+    pastasRaw === undefined ||
+    codigosRaw === undefined ||
+    progressosRaw === undefined ||
+    colecoesRaw === undefined ||
+    artigosRaw === undefined;
+
+  if (carregandoBiblioteca) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <BookLoader size="md" mostrarTexto texto="Carregando biblioteca e pastas…" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8 space-y-6">

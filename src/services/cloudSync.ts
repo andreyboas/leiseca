@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -1315,6 +1316,24 @@ async function enviarTudoLocalParaNuvem(uid: string): Promise<void> {
   }
 }
 
+async function colecaoRemotaTemAlgumDoc(
+  uid: string,
+  colecao: ColecaoNuvemNome
+): Promise<boolean> {
+  const colPath = `users/${uid}/${colecao}`;
+  try {
+    const q = query(
+      collection(firestoreDb, 'users', uid, colecao),
+      where('ownerUid', '==', uid),
+      limit(1)
+    );
+    const snap = await getDocs(q);
+    return !snap.empty;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, colPath);
+  }
+}
+
 async function verificarRemotoTemDados(
   uid: string,
   remoteRevs: RevisoesSinc
@@ -1322,14 +1341,14 @@ async function verificarRemotoTemDados(
   if (remoteRevs.studyRev > 0 || remoteRevs.contentRev > 0) {
     return true;
   }
-  // Checagem leve caso o perfil ainda não tenha revisões registradas
-  const [codigos, pastas, mapas, cfg] = await Promise.all([
-    baixarColecaoRemota(uid, 'codigos'),
-    baixarColecaoRemota(uid, 'pastas'),
-    baixarColecaoRemota(uid, 'mapasMentais'),
-    baixarColecaoRemota(uid, 'appConfig'),
+  // Checagem leve (apenas 1 documento por coleção) caso o perfil ainda não tenha revisões registradas
+  const resultados = await Promise.all([
+    colecaoRemotaTemAlgumDoc(uid, 'codigos'),
+    colecaoRemotaTemAlgumDoc(uid, 'pastas'),
+    colecaoRemotaTemAlgumDoc(uid, 'mapasMentais'),
+    colecaoRemotaTemAlgumDoc(uid, 'appConfig'),
   ]);
-  return codigos.length > 0 || pastas.length > 0 || mapas.length > 0 || cfg.length > 0;
+  return resultados.some(Boolean);
 }
 
 function anexarListenerTempoReal(uid: string): void {

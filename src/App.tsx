@@ -71,7 +71,7 @@ export default function App() {
     limparToast,
   } = useLeiSecaStore();
 
-  const { user, authReady, emailVerificado, sair } = useAuth();
+  const { user, authReady, emailVerificado, sincronizandoConta, sair } = useAuth();
   const [menuMobileAberto, setMenuMobileAberto] = useState(false);
   const [uploadModalAberto, setUploadModalAberto] = useState(false);
 
@@ -184,8 +184,16 @@ export default function App() {
 
   const itemAtual = ITENS_NAVEGACAO.find((i) => i.id === pagina);
 
-  if (!authReady || !inicializado) {
-    return <TelaCarregando texto="Carregando sua biblioteca…" />;
+  if (!authReady || !inicializado || (Boolean(user) && emailVerificado && sincronizandoConta)) {
+    return (
+      <TelaCarregando
+        texto={
+          sincronizandoConta
+            ? 'Sincronizando sua conta e biblioteca…'
+            : 'Carregando sua biblioteca…'
+        }
+      />
+    );
   }
 
   if (!user || !emailVerificado) {

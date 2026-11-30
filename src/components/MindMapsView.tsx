@@ -26,6 +26,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookLoader } from '@/src/components/BookLoader';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type {
@@ -62,9 +63,13 @@ export const MindMapsView: React.FC = () => {
   const { configuracao, mostrarToast, abrirArtigoNoLeitor } = useLeiSecaStore();
   const tema = configuracao.preferencias.tema;
 
-  const mapas =
-    useLiveQuery(() => db.mapasMentais.orderBy('atualizadoEm').reverse().toArray(), []) || [];
-  const codigos = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []) || [];
+  const mapasRaw = useLiveQuery(
+    () => db.mapasMentais.orderBy('atualizadoEm').reverse().toArray(),
+    []
+  );
+  const codigosRaw = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []);
+  const mapas = mapasRaw || [];
+  const codigos = codigosRaw || [];
 
   const [mapaAtivoId, setMapaAtivoId] = useState<string | null>(null);
   const [buscaLista, setBuscaLista] = useState('');
@@ -788,6 +793,14 @@ export const MindMapsView: React.FC = () => {
   // MODO 1: GALERIA DE MAPAS MENTAIS
   // =========================================================================
   if (!mapaEdicao) {
+    if (mapasRaw === undefined || codigosRaw === undefined) {
+      return (
+        <div className="flex min-h-[60vh] items-center justify-center px-4">
+          <BookLoader size="md" mostrarTexto texto="Carregando mapas mentais…" />
+        </div>
+      );
+    }
+
     return (
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">

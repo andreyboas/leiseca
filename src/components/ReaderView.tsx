@@ -188,8 +188,10 @@ export const ReaderView: React.FC = () => {
     larguraNotasRef.current = larguraSalvaNotas;
   }, [larguraSalvaNotas]);
 
-  const pastas = useLiveQuery(() => db.pastas.orderBy('ordem').toArray(), []) || [];
-  const codigos = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []) || [];
+  const pastasRaw = useLiveQuery(() => db.pastas.orderBy('ordem').toArray(), []);
+  const codigosRaw = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []);
+  const pastas = pastasRaw || [];
+  const codigos = codigosRaw || [];
   const codigoAtivo = useMemo(
     () => codigos.find((c) => c.id === codigoAtivoId) || codigos[0] || null,
     [codigos, codigoAtivoId]
@@ -209,39 +211,48 @@ export const ReaderView: React.FC = () => {
     [codigoAtivo?.id]
   );
 
+  const grifosResultado = useLiveQuery(
+    async () => {
+      if (!codigoAtivo) return { codigoId: null as string | null, lista: [] as Grifo[] };
+      const lista = await db.grifos.where('codigoId').equals(codigoAtivo.id).toArray();
+      return { codigoId: codigoAtivo.id, lista };
+    },
+    [codigoAtivo?.id]
+  );
+
+  const anotacoesResultado = useLiveQuery(
+    async () => {
+      if (!codigoAtivo) return { codigoId: null as string | null, lista: [] as Anotacao[] };
+      const lista = await db.anotacoes.where('codigoId').equals(codigoAtivo.id).toArray();
+      return { codigoId: codigoAtivo.id, lista };
+    },
+    [codigoAtivo?.id]
+  );
+
+  const progressosResultado = useLiveQuery(
+    async () => {
+      if (!codigoAtivo) return { codigoId: null as string | null, lista: [] as Progresso[] };
+      const lista = await db.progressos.where('codigoId').equals(codigoAtivo.id).toArray();
+      return { codigoId: codigoAtivo.id, lista };
+    },
+    [codigoAtivo?.id]
+  );
+
   const artigosProntos =
     !!codigoAtivo &&
     artigosResultado !== undefined &&
-    artigosResultado.codigoId === codigoAtivo.id;
+    artigosResultado.codigoId === codigoAtivo.id &&
+    grifosResultado !== undefined &&
+    grifosResultado.codigoId === codigoAtivo.id &&
+    anotacoesResultado !== undefined &&
+    anotacoesResultado.codigoId === codigoAtivo.id &&
+    progressosResultado !== undefined &&
+    progressosResultado.codigoId === codigoAtivo.id;
 
   const artigos = artigosProntos ? artigosResultado.lista : [];
-
-  const grifosCodigo =
-    useLiveQuery(
-      async () => {
-        if (!codigoAtivo) return [];
-        return db.grifos.where('codigoId').equals(codigoAtivo.id).toArray();
-      },
-      [codigoAtivo?.id]
-    ) || [];
-
-  const anotacoesCodigo =
-    useLiveQuery(
-      async () => {
-        if (!codigoAtivo) return [];
-        return db.anotacoes.where('codigoId').equals(codigoAtivo.id).toArray();
-      },
-      [codigoAtivo?.id]
-    ) || [];
-
-  const progressosCodigo =
-    useLiveQuery(
-      async () => {
-        if (!codigoAtivo) return [];
-        return db.progressos.where('codigoId').equals(codigoAtivo.id).toArray();
-      },
-      [codigoAtivo?.id]
-    ) || [];
+  const grifosCodigo = artigosProntos ? grifosResultado.lista : [];
+  const anotacoesCodigo = artigosProntos ? anotacoesResultado.lista : [];
+  const progressosCodigo = artigosProntos ? progressosResultado.lista : [];
 
   const colecoes = useLiveQuery(() => db.colecoes.toArray(), []) || [];
 
@@ -917,6 +928,14 @@ export const ReaderView: React.FC = () => {
 
     return visiveis;
   }, [buscaArvore, pastas, codigos, codigoAtivo?.id, gruposArvore.length, mapaPastas]);
+
+  if (codigosRaw === undefined || pastasRaw === undefined) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <BookLoader size="md" mostrarTexto texto="Carregando leitor e documentos…" />
+      </div>
+    );
+  }
 
   if (!codigoAtivo) {
     return (

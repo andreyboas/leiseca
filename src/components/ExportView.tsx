@@ -25,7 +25,8 @@ type ModoConteudoExportacao =
 
 export const ExportView: React.FC = () => {
   const { codigoAtivoId, configuracao, mostrarToast } = useLeiSecaStore();
-  const codigos = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []) || [];
+  const codigosRaw = useLiveQuery(() => db.codigos.orderBy('ordem').toArray(), []);
+  const codigos = codigosRaw || [];
 
   const [codigoSelecionadoId, setCodigoSelecionadoId] = useState<string>('');
   const [modoConteudo, setModoConteudo] = useState<ModoConteudoExportacao>('somente_esquematizado');
@@ -67,29 +68,36 @@ export const ExportView: React.FC = () => {
     [codigos, codigoSelecionadoId]
   );
 
-  const artigosCodigo =
-    useLiveQuery(async () => {
-      if (!codigoAtual) return [];
-      return db.artigos
-        .where('[codigoId+ordem]')
-        .between([codigoAtual.id, 0], [codigoAtual.id, Infinity])
-        .toArray();
-    }, [codigoAtual?.id]) || [];
+  const artigosCodigoRaw = useLiveQuery(async () => {
+    if (!codigoAtual) return [];
+    return db.artigos
+      .where('[codigoId+ordem]')
+      .between([codigoAtual.id, 0], [codigoAtual.id, Infinity])
+      .toArray();
+  }, [codigoAtual?.id]);
 
-  const grifosCodigo =
-    useLiveQuery(async () => {
-      if (!codigoAtual) return [];
-      return db.grifos.where('codigoId').equals(codigoAtual.id).toArray();
-    }, [codigoAtual?.id]) || [];
+  const grifosCodigoRaw = useLiveQuery(async () => {
+    if (!codigoAtual) return [];
+    return db.grifos.where('codigoId').equals(codigoAtual.id).toArray();
+  }, [codigoAtual?.id]);
 
-  const anotacoesCodigo =
-    useLiveQuery(async () => {
-      if (!codigoAtual) return [];
-      return db.anotacoes.where('codigoId').equals(codigoAtual.id).toArray();
-    }, [codigoAtual?.id]) || [];
+  const anotacoesCodigoRaw = useLiveQuery(async () => {
+    if (!codigoAtual) return [];
+    return db.anotacoes.where('codigoId').equals(codigoAtual.id).toArray();
+  }, [codigoAtual?.id]);
+
+  const carregandoPrevia =
+    Boolean(codigoAtual) &&
+    (artigosCodigoRaw === undefined ||
+      grifosCodigoRaw === undefined ||
+      anotacoesCodigoRaw === undefined);
+
+  const artigosCodigo = artigosCodigoRaw || [];
+  const grifosCodigo = grifosCodigoRaw || [];
+  const anotacoesCodigo = anotacoesCodigoRaw || [];
 
   const dadosPreparados = useMemo(() => {
-    if (!codigoAtual) return null;
+    if (!codigoAtual || carregandoPrevia) return null;
     return prepararDadosExportacao(
       codigoAtual,
       artigosCodigo,
@@ -110,6 +118,7 @@ export const ExportView: React.FC = () => {
     );
   }, [
     codigoAtual,
+    carregandoPrevia,
     artigosCodigo,
     grifosCodigo,
     anotacoesCodigo,
@@ -168,6 +177,14 @@ export const ExportView: React.FC = () => {
       if (inputBackupRef.current) inputBackupRef.current.value = '';
     }
   };
+
+  if (codigosRaw === undefined) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center px-4">
+        <BookLoader size="md" mostrarTexto texto="Carregando documentos para exportação…" />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8 space-y-8">
@@ -450,7 +467,11 @@ export const ExportView: React.FC = () => {
               </span>
             </div>
 
-            {!dadosPreparados ? (
+            {carregandoPrevia ? (
+              <div className="flex justify-center p-12">
+                <BookLoader size="md" mostrarTexto texto="Carregando pré-visualização…" />
+              </div>
+            ) : !dadosPreparados ? (
               <div className="p-12 text-center text-sm text-[var(--text-muted)]">
                 Importe um código na Biblioteca para visualizar a exportação.
               </div>

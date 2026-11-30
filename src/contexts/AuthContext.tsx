@@ -31,6 +31,7 @@ interface AuthContextValue {
   perfil: PerfilUsuarioFirestore | null;
   authReady: boolean;
   emailVerificado: boolean;
+  sincronizandoConta: boolean;
   entrarComGoogle: () => Promise<void>;
   entrarComEmail: (email: string, senha: string) => Promise<User>;
   criarContaComEmail: (nome: string, email: string, senha: string) => Promise<User>;
@@ -47,6 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [emailVerificado, setEmailVerificado] = useState(false);
   const [perfil, setPerfil] = useState<PerfilUsuarioFirestore | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [sincronizandoConta, setSincronizandoConta] = useState(false);
 
   const authSeqRef = useRef(0);
   const saindoRef = useRef(false);
@@ -56,6 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!u || !u.emailVerified || saindoRef.current) {
       if (!saindoRef.current) {
         setPerfil(null);
+        setSincronizandoConta(false);
         await desconectarSincronizacaoConta({ limparDadosLocais: false });
       }
       return;
@@ -65,6 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return syncEmAndamentoRef.current.promise;
     }
 
+    setSincronizandoConta(true);
     const promessa = (async () => {
       try {
         const p = await sincronizarPerfilUsuario(u);
@@ -91,6 +95,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } finally {
         if (syncEmAndamentoRef.current?.uid === u.uid) {
           syncEmAndamentoRef.current = null;
+          if (auth.currentUser?.uid === u.uid || !auth.currentUser) {
+            setSincronizandoConta(false);
+          }
         }
       }
     })();
@@ -110,8 +117,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      setUser(usuario);
       const verificado = Boolean(usuario?.emailVerified);
+      if (usuario && verificado) {
+        setSincronizandoConta(true);
+      }
+      setUser(usuario);
       setEmailVerificado(verificado);
 
       if (usuario && verificado) {
@@ -119,6 +129,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         if (seq !== authSeqRef.current) return;
         setPerfil(null);
+        setSincronizandoConta(false);
         await desconectarSincronizacaoConta({ limparDadosLocais: false });
       }
 
@@ -136,6 +147,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const entrarComGoogle = useCallback(async () => {
     await garantirPersistenciaAuth();
     const cred = await signInWithPopup(auth, googleProvider);
+    if (cred.user.emailVerified) {
+      setSincronizandoConta(true);
+    }
     setUser(cred.user);
     setEmailVerificado(Boolean(cred.user.emailVerified));
     await sincronizarSeVerificado(cred.user);
@@ -149,6 +163,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await cred.user.reload();
       }
       const atualizado = auth.currentUser ?? cred.user;
+      if (atualizado.emailVerified) {
+        setSincronizandoConta(true);
+      }
       setUser(atualizado);
       setEmailVerificado(Boolean(atualizado.emailVerified));
       if (atualizado.emailVerified) {
@@ -196,6 +213,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const recarregado = auth.currentUser;
     if (recarregado?.emailVerified) {
       await recarregado.getIdToken(true);
+      setSincronizandoConta(true);
       setUser(recarregado);
       setEmailVerificado(true);
       await sincronizarSeVerificado(recarregado);
@@ -217,6 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await desconectarSincronizacaoConta({ limparDadosLocais: true });
       await signOut(auth);
+      setSincronizandoConta(false);
       setUser(null);
       setEmailVerificado(false);
       setPerfil(null);
@@ -234,6 +253,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         perfil,
         authReady,
         emailVerificado,
+        sincronizandoConta,
         entrarComGoogle,
         entrarComEmail,
         criarContaComEmail,
