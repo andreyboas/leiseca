@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Anotacao, Artigo, Codigo, CorConfig, Grifo } from '@/src/types/domain';
+import type { Anotacao, Artigo, Codigo, Colecao, CorConfig, Grifo } from '@/src/types/domain';
+import { prepararDadosExportacaoCaderno } from '@/src/utils/cadernoHelpers';
 
 const registrosPdf = {
-  chamadasText: [] as Array<{ pagina: number; texto: string; x: number; y: number; align?: string }>,
+  chamadasText: [] as Array<{ pagina: number; texto: string; x: number; y: number; align?: string; opacidade?: number }>,
   addPageCount: 0,
   linhasDesenhadas: [] as Array<{ pagina: number; x1: number; y1: number; x2: number; y2: number }>,
   imagensAdicionadas: [] as Array<{
@@ -12,13 +13,25 @@ const registrosPdf = {
     y: number;
     w: number;
     h: number;
+    opacidade?: number;
   }>,
   linksAdicionados: [] as Array<{ pagina: number; url?: string; x: number; y: number; w: number; h: number }>,
+  opacidadesAplicadas: [] as number[],
+  iconesArredondados: [] as Array<{ pagina: number; x: number; y: number; w: number; h: number }>,
+  circulosDesenhados: [] as Array<{ pagina: number; x: number; y: number; r: number }>,
 };
 
 vi.mock('jspdf', () => {
+  class MockGState {
+    opacity: number;
+    constructor(params: { opacity?: number }) {
+      this.opacity = params.opacity ?? 1;
+    }
+  }
   class MockJsPDF {
     private paginaAtual = 1;
+    private totalPaginas = 1;
+    private opacidadeAtual = 1;
     internal = {
       pageSize: {
         getWidth: () => 595.28,
@@ -31,6 +44,9 @@ vi.mock('jspdf', () => {
       registrosPdf.linhasDesenhadas = [];
       registrosPdf.imagensAdicionadas = [];
       registrosPdf.linksAdicionados = [];
+      registrosPdf.opacidadesAplicadas = [];
+      registrosPdf.iconesArredondados = [];
+      registrosPdf.circulosDesenhados = [];
     }
     setFont() {}
     setFontSize() {}
@@ -38,7 +54,17 @@ vi.mock('jspdf', () => {
     setFillColor() {}
     setDrawColor() {}
     setLineWidth() {}
+    setGState(estado: { opacity?: number }) {
+      this.opacidadeAtual = estado?.opacity ?? 1;
+      registrosPdf.opacidadesAplicadas.push(this.opacidadeAtual);
+    }
     rect() {}
+    roundedRect(x: number, y: number, w: number, h: number) {
+      registrosPdf.iconesArredondados.push({ pagina: this.paginaAtual, x, y, w, h });
+    }
+    circle(x: number, y: number, r: number) {
+      registrosPdf.circulosDesenhados.push({ pagina: this.paginaAtual, x, y, r });
+    }
     addImage(_data: string, formato: string, x: number, y: number, w: number, h: number) {
       registrosPdf.imagensAdicionadas.push({
         pagina: this.paginaAtual,
@@ -47,6 +73,7 @@ vi.mock('jspdf', () => {
         y,
         w,
         h,
+        opacidade: this.opacidadeAtual,
       });
     }
     line(x1: number, y1: number, x2: number, y2: number) {
@@ -60,7 +87,14 @@ vi.mock('jspdf', () => {
     }
     addPage() {
       registrosPdf.addPageCount += 1;
-      this.paginaAtual += 1;
+      this.totalPaginas += 1;
+      this.paginaAtual = this.totalPaginas;
+    }
+    getNumberOfPages() {
+      return this.totalPaginas;
+    }
+    setPage(pagina: number) {
+      this.paginaAtual = pagina;
     }
     getTextWidth(texto: string) {
       return String(texto).length * 4.5;
@@ -100,6 +134,7 @@ vi.mock('jspdf', () => {
           x,
           y: y + idx * 12,
           align: opts?.align,
+          opacidade: this.opacidadeAtual,
         });
       });
     }
@@ -107,10 +142,11 @@ vi.mock('jspdf', () => {
       return new Blob(['mock-pdf'], { type: 'application/pdf' });
     }
   }
-  return { jsPDF: MockJsPDF };
+  return { jsPDF: MockJsPDF, GState: MockGState };
 });
 
 import {
+  gerarMarkdownEsquematizado,
   gerarNomeArquivoExportacao,
   gerarPdfEsquematizado,
   obterTextoAnotacaoPreservandoQuebras,
@@ -528,22 +564,101 @@ describe('Exportação em PDF em 2 colunas e preservação de quebras', () => {
     expect(img.y).toBe(26);
     expect(img.w).toBe(175);
     expect(img.w / img.h).toBeCloseTo(1610 / 209, 1);
+    expect(img.opacidade).toBeLessThan(0.6);
 
-    const linkTexto = registrosPdf.chamadasText.find((c) => c.texto === 'estudandoleiseca.com.br');
+    const linkTexto = registrosPdf.chamadasText.find(
+      (c) => c.texto === 'estudodeleiseca.com.br' && c.align === 'right'
+    );
     expect(linkTexto).toBeDefined();
-    expect(linkTexto!.align).toBe('right');
     expect(linkTexto!.x).toBeCloseTo(595.28 - 34, 1);
-    expect(registrosPdf.linksAdicionados[0]?.url).toBe('https://estudandoleiseca.com.br');
+    expect(linkTexto!.opacidade).toBeLessThan(0.6);
+
+    const instaCabecalho = registrosPdf.chamadasText.find(
+      (c) => c.texto === '@estudodeleiseca' && c.y < 100
+    );
+    expect(instaCabecalho).toBeDefined();
+    expect(instaCabecalho!.opacidade).toBeLessThan(0.6);
+
+    expect(registrosPdf.linksAdicionados.some((l) => l.url === 'https://estudodeleiseca.com.br')).toBe(true);
+    expect(registrosPdf.linksAdicionados.some((l) => l.url === 'https://instagram.com/estudodeleiseca')).toBe(true);
+
+    // Logo vetorial do Instagram (quadrado arredondado + 2 círculos) desenhada no cabeçalho e rodapé
+    expect(registrosPdf.iconesArredondados.length).toBeGreaterThanOrEqual(2);
+    expect(registrosPdf.circulosDesenhados.length).toBeGreaterThanOrEqual(4);
+
+    // Rodapé com link do site, @handle com ícone à esquerda e contagem de páginas à direita
+    const siteRodape = registrosPdf.chamadasText.find(
+      (c) => c.texto === 'estudodeleiseca.com.br' && c.y > 800
+    );
+    const instaRodape = registrosPdf.chamadasText.find(
+      (c) => c.texto === '@estudodeleiseca' && c.y > 800
+    );
+    const paginasRodape = registrosPdf.chamadasText.find(
+      (c) => c.texto === 'Página 1 de 1' && c.y > 800
+    );
+    expect(siteRodape).toBeDefined();
+    expect(instaRodape).toBeDefined();
+    expect(paginasRodape).toBeDefined();
+    expect(paginasRodape!.align).toBe('right');
+    expect(registrosPdf.chamadasText.some((c) => c.texto.includes('Instagram:'))).toBe(false);
 
     const subtituloCaderno = registrosPdf.chamadasText.find((c) =>
       c.texto.includes('CADERNO ESQUEMATIZADO')
     );
     expect(subtituloCaderno).toBeDefined();
+    expect(subtituloCaderno!.opacidade).toBe(1);
     expect(subtituloCaderno!.y - (img.y + img.h)).toBeGreaterThanOrEqual(24);
 
     const titulo = registrosPdf.chamadasText.find((c) => c.texto.includes('Constituição Federal'));
     expect(titulo).toBeDefined();
     expect(titulo!.y).toBeGreaterThan(subtituloCaderno!.y);
+  });
+
+  it('inclui site e Instagram no cabeçalho e rodapé do Markdown exportado', () => {
+    const artigos: Artigo[] = [
+      {
+        id: 'art_1',
+        codigoId: 'cod_cf',
+        numero: '1º',
+        numeroSort: 1,
+        ordem: 0,
+        hierarquia: { titulo: 'Título I' },
+        blocos: [
+          {
+            id: 'blk_1',
+            tipo: 'caput',
+            rotulo: 'caput',
+            nivel: 0,
+            texto: 'Texto constitucional.',
+          },
+        ],
+        textoIntegral: 'Texto constitucional.',
+        favorito: false,
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    const dados = prepararDadosExportacao(
+      CODIGO_TESTE,
+      artigos,
+      [],
+      [],
+      CORES_TESTE,
+      {
+        codigoId: 'cod_cf',
+        escopo: 'codigo_inteiro',
+        somenteTrechosGrifados: false,
+        incluirTextoIntegral: true,
+        incluirArtigosSemMarcacoes: true,
+        agrupamento: 'ordem_codigo',
+        formato: 'markdown',
+      }
+    );
+
+    const md = gerarMarkdownEsquematizado(dados);
+    expect(md).toContain('https://estudodeleiseca.com.br');
+    expect(md).toContain('https://instagram.com/estudodeleiseca');
+    expect(md).toContain('@estudodeleiseca');
   });
 
   it('gera nomes de arquivos exportados com o nome do documento seguido de Lei Seca', () => {
@@ -572,5 +687,186 @@ describe('Exportação em PDF em 2 colunas e preservação de quebras', () => {
         '2026-11-29'
       )
     ).toBe('Backup Completo (2026-11-29) - Lei Seca.json');
+  });
+
+  it('exporta caderno específico em Markdown e PDF com notas livres, prefixo de código e marcações isoladas', () => {
+    const codPenal: Codigo = {
+      id: 'cod_cp',
+      nome: 'Código Penal',
+      sigla: 'CP',
+      ordem: 1,
+      totalArtigos: 1,
+      criadoEm: Date.now(),
+      atualizadoEm: Date.now(),
+      syncVersion: 1,
+    };
+
+    const arts: Artigo[] = [
+      {
+        id: 'art_cf_5',
+        codigoId: 'cod_cf',
+        numero: '5º',
+        numeroSort: 5,
+        ordem: 0,
+        hierarquia: { titulo: 'Título II' },
+        blocos: [
+          {
+            id: 'blk_cf_5',
+            tipo: 'caput',
+            rotulo: 'caput',
+            nivel: 0,
+            texto: 'Ninguém será considerado culpado até o trânsito em julgado.',
+          },
+        ],
+        textoIntegral: 'Ninguém será considerado culpado até o trânsito em julgado.',
+        favorito: false,
+        atualizadoEm: Date.now(),
+      },
+      {
+        id: 'art_cp_1',
+        codigoId: 'cod_cp',
+        numero: '1º',
+        numeroSort: 1,
+        ordem: 0,
+        hierarquia: { titulo: 'Título I' },
+        blocos: [
+          {
+            id: 'blk_cp_1',
+            tipo: 'caput',
+            rotulo: 'caput',
+            nivel: 0,
+            texto: 'Não há crime sem lei anterior que o defina.',
+          },
+        ],
+        textoIntegral: 'Não há crime sem lei anterior que o defina.',
+        favorito: false,
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    const grifos: Grifo[] = [
+      {
+        id: 'grf_isolado',
+        codigoId: 'cod_cp',
+        artigoId: 'art_cp_1',
+        blocoId: 'blk_cp_1',
+        corId: 'amarelo',
+        inicio: 0,
+        fim: 26,
+        trecho: 'Não há crime sem lei anterior',
+        contextoAntes: '',
+        contextoDepois: '',
+        criadoEm: Date.now(),
+        atualizadoEm: Date.now(),
+      },
+      {
+        id: 'grf_outra_materia',
+        codigoId: 'cod_cf',
+        artigoId: 'art_cf_5',
+        blocoId: 'blk_cf_5',
+        corId: 'amarelo',
+        inicio: 0,
+        fim: 20,
+        trecho: 'Ninguém será considerado',
+        contextoAntes: '',
+        contextoDepois: '',
+        criadoEm: Date.now(),
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    const anotacoes: Anotacao[] = [
+      {
+        id: 'not_isolada',
+        codigoId: 'cod_cf',
+        artigoId: 'art_cf_5',
+        conteudoHtml: '<p>Presunção de inocência aplicada ao processo penal</p>',
+        conteudoTexto: 'Presunção de inocência aplicada ao processo penal',
+        tags: [],
+        criadoEm: Date.now(),
+        atualizadoEm: Date.now(),
+      },
+      {
+        id: 'not_excluida',
+        codigoId: 'cod_cf',
+        artigoId: 'art_cf_5',
+        conteudoHtml: '<p>Nota de outro caderno não vinculada</p>',
+        conteudoTexto: 'Nota de outro caderno não vinculada',
+        tags: [],
+        criadoEm: Date.now(),
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    const caderno: Colecao = {
+      id: 'cad_penal_1',
+      nome: 'Direito Penal — Parte Geral',
+      descricao: 'Princípios penais e constitucionais',
+      cor: '#9f1239',
+      artigoIds: ['art_cf_5', 'art_cp_1'],
+      grifoIds: ['grf_isolado'],
+      anotacaoIds: ['not_isolada'],
+      notasLivres: [
+        {
+          id: 'nl_1',
+          titulo: 'Síntese Inicial',
+          conteudoHtml: '<p>Anterioridade e legalidade estrita.</p>',
+          conteudoTexto: 'Anterioridade e legalidade estrita.',
+          jurisprudencia: 'Súmula Vinculante 14',
+          criadoEm: Date.now(),
+          atualizadoEm: Date.now(),
+        },
+      ],
+      incluirTodasMarcacoesDosArtigos: false,
+      criadoEm: Date.now(),
+      atualizadoEm: Date.now(),
+    };
+
+    const dados = prepararDadosExportacaoCaderno(
+      caderno,
+      {
+        codigos: [CODIGO_TESTE, codPenal],
+        artigos: arts,
+        grifos,
+        anotacoes,
+      },
+      CORES_TESTE,
+      {
+        escopo: 'codigo_inteiro',
+        somenteTrechosGrifados: false,
+        incluirTextoIntegral: true,
+        incluirArtigosSemMarcacoes: true,
+        agrupamento: 'ordem_codigo',
+        formato: 'markdown',
+      }
+    );
+
+    const md = gerarMarkdownEsquematizado(dados);
+    expect(md).toContain('# Direito Penal — Parte Geral');
+    expect(md).toContain('Caderno específico exportado via Estudo de Lei Seca');
+    expect(md).toContain('Anotações e Resumos do Caderno');
+    expect(md).toContain('Síntese Inicial');
+    expect(md).toContain('Anterioridade e legalidade estrita.');
+    expect(md).toContain('Súmula Vinculante 14');
+    expect(md).toContain('## CF/88 · Art. 5º');
+    expect(md).toContain('## CP · Art. 1º');
+    expect(md).toContain('Presunção de inocência aplicada ao processo penal');
+    expect(md).not.toContain('Nota de outro caderno não vinculada');
+    expect(md).toContain('https://estudodeleiseca.com.br');
+    expect(md).toContain('@estudodeleiseca');
+
+    const pdfBlob = gerarPdfEsquematizado(dados);
+    expect(pdfBlob.type).toBe('application/pdf');
+    const todoTextoPdf = registrosPdf.chamadasText
+      .map((c) => c.texto)
+      .join(' ')
+      .replace(/\s+/g, ' ');
+    expect(todoTextoPdf).toContain('CADERNO ESPECÍFICO');
+    expect(todoTextoPdf).toContain('Direito Penal');
+    expect(todoTextoPdf).toContain('Anterioridade e legalidade estrita.');
+    expect(todoTextoPdf).toContain('CF/88 · Art. 5º');
+    expect(todoTextoPdf).toContain('CP · Art. 1º');
+    expect(todoTextoPdf).toContain('Presunção de inocência aplicada ao processo penal');
+    expect(todoTextoPdf).not.toContain('Nota de outro caderno não vinculada');
   });
 });

@@ -43,6 +43,7 @@ import type {
   ConfiguracaoUsuario,
   CorConfig,
   Grifo,
+  NotaCaderno,
   Pasta,
   PreferenciasLeitura,
   Progresso,
@@ -52,7 +53,12 @@ import type {
   Tag,
   TipoDocumento,
 } from '@/src/types/domain';
-import { validarCorCssSegura } from '@/src/utils/security';
+import {
+  extrairTextoDeHtmlSeguro,
+  sanitizarHtmlSeguro,
+  validarCorCssSegura,
+} from '@/src/utils/security';
+import { COR_CADERNO_PADRAO, obterCorCadernoSegura } from '@/src/utils/cadernoHelpers';
 import {
   calcularProximaRevisao,
   COR_TAG_PADRAO,
@@ -65,6 +71,7 @@ import {
 export type PaginaAtiva =
   | 'inicio'
   | 'biblioteca'
+  | 'cadernos'
   | 'leitor'
   | 'anotacoes'
   | 'revisao'
@@ -146,6 +153,7 @@ interface LeiSecaState {
   abaConfiguracoes: AbaConfiguracoes;
   codigoAtivoId: string | null;
   artigoAtivoId: string | null;
+  cadernoAtivoId: string | null;
   buscaGlobalAberta: boolean;
   sidebarPrincipalRecolhida: boolean;
   sidebarLeitorAberta: boolean;
@@ -164,6 +172,8 @@ interface LeiSecaState {
   resetarEstadoSessao: () => void;
   navegarPara: (pagina: PaginaAtiva) => void;
   definirAbaConfiguracoes: (aba: AbaConfiguracoes) => void;
+  abrirCaderno: (cadernoId: string) => void;
+  definirCadernoAtivo: (cadernoId: string | null) => void;
   abrirArtigoNoLeitor: (codigoId: string, artigoId?: string) => Promise<void>;
   definirArtigoAtivo: (artigoId: string) => Promise<void>;
   setBuscaGlobalAberta: (aberta: boolean) => void;
@@ -262,8 +272,46 @@ interface LeiSecaState {
   definirStatusEstudo: (artigoId: string, codigoId: string, status: StatusEstudo) => Promise<void>;
   registrarRevisaoEspacada: (artigoId: string, codigoId: string, acertou: boolean) => Promise<void>;
 
-  criarColecao: (nome: string, descricao?: string) => Promise<Colecao>;
+  criarColecao: (
+    nome: string,
+    descricao?: string,
+    opcoes?: { cor?: string; incluirTodasMarcacoesDosArtigos?: boolean }
+  ) => Promise<Colecao>;
+  atualizarColecao: (
+    colecaoId: string,
+    dados: {
+      nome?: string;
+      descricao?: string;
+      cor?: string;
+      incluirTodasMarcacoesDosArtigos?: boolean;
+    }
+  ) => Promise<void>;
   alternarArtigoEmColecao: (colecaoId: string, artigoId: string) => Promise<void>;
+  reordenarArtigosColecao: (colecaoId: string, artigoIdsOrdenados: string[]) => Promise<void>;
+  alternarGrifoEmColecao: (
+    colecaoId: string,
+    grifoId: string,
+    artigoId?: string
+  ) => Promise<void>;
+  alternarAnotacaoEmColecao: (
+    colecaoId: string,
+    anotacaoId: string,
+    artigoId?: string
+  ) => Promise<void>;
+  salvarNotaLivreCaderno: (
+    colecaoId: string,
+    nota: {
+      id?: string;
+      titulo: string;
+      conteudoHtml: string;
+      conteudoTexto?: string;
+      jurisprudencia?: string;
+      artigoId?: string;
+      codigoId?: string;
+      corId?: string;
+    }
+  ) => Promise<NotaCaderno | null>;
+  removerNotaLivreCaderno: (colecaoId: string, notaId: string) => Promise<void>;
   excluirColecao: (colecaoId: string) => Promise<void>;
 
   criarTag: (dados: { nome: string; cor?: string }) => Promise<{ sucesso: boolean; tag?: Tag; erro?: string }>;
@@ -371,6 +419,7 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
   abaConfiguracoes: 'geral',
   codigoAtivoId: null,
   artigoAtivoId: null,
+  cadernoAtivoId: null,
   buscaGlobalAberta: false,
   sidebarPrincipalRecolhida: lerSidebarPrincipalRecolhidaLocal() ?? false,
   sidebarLeitorAberta: false,
@@ -486,6 +535,7 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
       pagina: 'inicio',
       codigoAtivoId: null,
       artigoAtivoId: null,
+      cadernoAtivoId: null,
       buscaGlobalAberta: false,
       sidebarPrincipalRecolhida: lerSidebarPrincipalRecolhidaLocal() ?? false,
       sidebarLeitorAberta: false,
@@ -500,6 +550,8 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
 
   navegarPara: (pagina) => set({ pagina }),
   definirAbaConfiguracoes: (abaConfiguracoes) => set({ abaConfiguracoes }),
+  abrirCaderno: (cadernoId) => set({ cadernoAtivoId: cadernoId, pagina: 'cadernos' }),
+  definirCadernoAtivo: (cadernoId) => set({ cadernoAtivoId: cadernoId }),
 
   abrirArtigoNoLeitor: async (codigoId, artigoId) => {
     let codigoFinalId = codigoId;
@@ -1785,13 +1837,42 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
   excluirCodigo: async (codigoId) => {
     await db.transaction(
       'rw',
-      [db.codigos, db.artigos, db.grifos, db.anotacoes, db.progressos],
+      [db.codigos, db.artigos, db.grifos, db.anotacoes, db.progressos, db.colecoes],
       async () => {
+        const [artsDel, grfsDel, antsDel, colecoes] = await Promise.all([
+          db.artigos.where('codigoId').equals(codigoId).primaryKeys(),
+          db.grifos.where('codigoId').equals(codigoId).primaryKeys(),
+          db.anotacoes.where('codigoId').equals(codigoId).primaryKeys(),
+          db.colecoes.toArray(),
+        ]);
+        const setArtDel = new Set(artsDel);
+        const setGrfDel = new Set(grfsDel);
+        const setAntDel = new Set(antsDel);
+
+        const colecoesLimpas = colecoes
+          .map((col) => {
+            const artMudou = col.artigoIds.some((id) => setArtDel.has(id));
+            const grfMudou = (col.grifoIds || []).some((id) => setGrfDel.has(id));
+            const antMudou = (col.anotacaoIds || []).some((id) => setAntDel.has(id));
+            if (!artMudou && !grfMudou && !antMudou) return null;
+            return {
+              ...col,
+              artigoIds: col.artigoIds.filter((id) => !setArtDel.has(id)),
+              grifoIds: (col.grifoIds || []).filter((id) => !setGrfDel.has(id)),
+              anotacaoIds: (col.anotacaoIds || []).filter((id) => !setAntDel.has(id)),
+              atualizadoEm: Date.now(),
+            };
+          })
+          .filter((c): c is NonNullable<typeof c> => c !== null);
+
         await db.codigos.delete(codigoId);
         await db.artigos.where('codigoId').equals(codigoId).delete();
         await db.grifos.where('codigoId').equals(codigoId).delete();
         await db.anotacoes.where('codigoId').equals(codigoId).delete();
         await db.progressos.where('codigoId').equals(codigoId).delete();
+        if (colecoesLimpas.length > 0) {
+          await db.colecoes.bulkPut(colecoesLimpas);
+        }
       }
     );
 
@@ -2008,19 +2089,50 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
     await registrarAtividadeDiaria('artigo');
   },
 
-  criarColecao: async (nome, descricao) => {
+  criarColecao: async (nome, descricao, opcoes) => {
     const agora = Date.now();
     const col: Colecao = {
       id: novoId('col'),
-      nome: nome.trim(),
-      descricao: descricao?.trim() || undefined,
+      nome: nome.trim().slice(0, 200) || 'Caderno sem título',
+      descricao: descricao?.trim().slice(0, 1000) || undefined,
+      cor: obterCorCadernoSegura(opcoes?.cor || COR_CADERNO_PADRAO),
       artigoIds: [],
+      grifoIds: [],
+      anotacaoIds: [],
+      notasLivres: [],
+      incluirTodasMarcacoesDosArtigos:
+        opcoes?.incluirTodasMarcacoesDosArtigos !== undefined
+          ? opcoes.incluirTodasMarcacoesDosArtigos
+          : true,
       criadoEm: agora,
       atualizadoEm: agora,
     };
     await db.colecoes.put(col);
-    get().mostrarToast(`Coleção "${col.nome}" criada.`, 'sucesso');
+    set({ cadernoAtivoId: col.id });
+    get().mostrarToast(`Caderno "${col.nome}" criado.`, 'sucesso');
     return col;
+  },
+
+  atualizarColecao: async (colecaoId, dados) => {
+    const col = await db.colecoes.get(colecaoId);
+    if (!col) return;
+    const patch: Partial<Colecao> = {
+      atualizadoEm: Date.now(),
+    };
+    if (typeof dados.nome === 'string') {
+      const limpo = dados.nome.trim().slice(0, 200);
+      if (limpo) patch.nome = limpo;
+    }
+    if (dados.descricao !== undefined) {
+      patch.descricao = dados.descricao.trim().slice(0, 1000) || undefined;
+    }
+    if (dados.cor !== undefined) {
+      patch.cor = obterCorCadernoSegura(dados.cor);
+    }
+    if (typeof dados.incluirTodasMarcacoesDosArtigos === 'boolean') {
+      patch.incluirTodasMarcacoesDosArtigos = dados.incluirTodasMarcacoesDosArtigos;
+    }
+    await db.colecoes.update(colecaoId, patch);
   },
 
   alternarArtigoEmColecao: async (colecaoId, artigoId) => {
@@ -2029,16 +2141,132 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
     const existe = col.artigoIds.includes(artigoId);
     const novosIds = existe
       ? col.artigoIds.filter((id) => id !== artigoId)
-      : [...col.artigoIds, artigoId];
+      : [...col.artigoIds, artigoId].slice(0, 2000);
     await db.colecoes.update(colecaoId, {
       artigoIds: novosIds,
       atualizadoEm: Date.now(),
     });
   },
 
+  reordenarArtigosColecao: async (colecaoId, artigoIdsOrdenados) => {
+    const col = await db.colecoes.get(colecaoId);
+    if (!col) return;
+    const unicos = Array.from(new Set(artigoIdsOrdenados)).slice(0, 2000);
+    await db.colecoes.update(colecaoId, {
+      artigoIds: unicos,
+      atualizadoEm: Date.now(),
+    });
+  },
+
+  alternarGrifoEmColecao: async (colecaoId, grifoId, artigoId) => {
+    const col = await db.colecoes.get(colecaoId);
+    if (!col) return;
+    const atuais = Array.isArray(col.grifoIds) ? col.grifoIds : [];
+    const existe = atuais.includes(grifoId);
+    const novosGrifos = existe
+      ? atuais.filter((id) => id !== grifoId)
+      : [...atuais, grifoId].slice(0, 2000);
+
+    const novosArtigos =
+      !existe && artigoId && !col.artigoIds.includes(artigoId)
+        ? [...col.artigoIds, artigoId].slice(0, 2000)
+        : col.artigoIds;
+
+    await db.colecoes.update(colecaoId, {
+      grifoIds: novosGrifos,
+      artigoIds: novosArtigos,
+      atualizadoEm: Date.now(),
+    });
+  },
+
+  alternarAnotacaoEmColecao: async (colecaoId, anotacaoId, artigoId) => {
+    const col = await db.colecoes.get(colecaoId);
+    if (!col) return;
+    const atuais = Array.isArray(col.anotacaoIds) ? col.anotacaoIds : [];
+    const existe = atuais.includes(anotacaoId);
+    const novasNotas = existe
+      ? atuais.filter((id) => id !== anotacaoId)
+      : [...atuais, anotacaoId].slice(0, 2000);
+
+    const novosArtigos =
+      !existe && artigoId && !col.artigoIds.includes(artigoId)
+        ? [...col.artigoIds, artigoId].slice(0, 2000)
+        : col.artigoIds;
+
+    await db.colecoes.update(colecaoId, {
+      anotacaoIds: novasNotas,
+      artigoIds: novosArtigos,
+      atualizadoEm: Date.now(),
+    });
+  },
+
+  salvarNotaLivreCaderno: async (colecaoId, nota) => {
+    const col = await db.colecoes.get(colecaoId);
+    if (!col) return null;
+    const agora = Date.now();
+    const listaAtual = Array.isArray(col.notasLivres) ? [...col.notasLivres] : [];
+    const idxExistente = nota.id ? listaAtual.findIndex((n) => n.id === nota.id) : -1;
+    if (idxExistente === -1 && listaAtual.length >= 200) {
+      get().mostrarToast('Limite de 200 anotações próprias por caderno atingido.', 'erro');
+      return null;
+    }
+
+    const htmlSeguro = sanitizarHtmlSeguro(nota.conteudoHtml || '');
+    const textoSeguro = (
+      nota.conteudoTexto || extrairTextoDeHtmlSeguro(htmlSeguro)
+    )
+      .trim()
+      .slice(0, 15000);
+    const tituloLimpo = (nota.titulo || '').trim().slice(0, 200) || 'Anotação do caderno';
+    if (!textoSeguro && !nota.jurisprudencia?.trim()) {
+      return null;
+    }
+
+    const existente = idxExistente >= 0 ? listaAtual[idxExistente] : null;
+    const registro: NotaCaderno = {
+      id: existente?.id || nota.id || novoId('ncd'),
+      titulo: tituloLimpo,
+      conteudoHtml: htmlSeguro || `<p>${textoSeguro}</p>`,
+      conteudoTexto: textoSeguro,
+      jurisprudencia: nota.jurisprudencia?.trim().slice(0, 2000) || undefined,
+      artigoId: nota.artigoId || existente?.artigoId,
+      codigoId: nota.codigoId || existente?.codigoId,
+      corId: nota.corId || existente?.corId,
+      criadoEm: existente?.criadoEm || agora,
+      atualizadoEm: agora,
+    };
+
+    if (idxExistente >= 0) {
+      listaAtual[idxExistente] = registro;
+    } else {
+      listaAtual.push(registro);
+    }
+
+    await db.colecoes.update(colecaoId, {
+      notasLivres: listaAtual,
+      atualizadoEm: agora,
+    });
+    return registro;
+  },
+
+  removerNotaLivreCaderno: async (colecaoId, notaId) => {
+    const col = await db.colecoes.get(colecaoId);
+    if (!col) return;
+    const atuais = Array.isArray(col.notasLivres) ? col.notasLivres : [];
+    const filtradas = atuais.filter((n) => n.id !== notaId);
+    if (filtradas.length === atuais.length) return;
+    await db.colecoes.update(colecaoId, {
+      notasLivres: filtradas,
+      atualizadoEm: Date.now(),
+    });
+  },
+
   excluirColecao: async (colecaoId) => {
     await db.colecoes.delete(colecaoId);
-    get().mostrarToast('Coleção removida.', 'info');
+    if (get().cadernoAtivoId === colecaoId) {
+      set({ cadernoAtivoId: null });
+    }
+    get().mostrarToast('Caderno removido.', 'info');
   },
 
   criarTag: async ({ nome, cor }) => {

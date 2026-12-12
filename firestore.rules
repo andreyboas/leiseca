@@ -465,8 +465,13 @@ service cloud.firestore {
           'ownerUid',
           'nome',
           'descricao',
+          'cor',
           'tags',
           'artigoIds',
+          'grifoIds',
+          'anotacaoIds',
+          'notasLivres',
+          'incluirTodasMarcacoesDosArtigos',
           'criadoEm',
           'atualizadoEm',
           'createdAt',
@@ -477,10 +482,15 @@ service cloud.firestore {
         && data.nome.size() >= 1
         && data.nome.size() <= 200
         && (!('descricao' in data) || (data.descricao is string && data.descricao.size() <= 2000))
+        && (!('cor' in data) || (data.cor is string && data.cor.size() >= 4 && data.cor.size() <= 30))
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 5 && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 100))))
         && data.artigoIds is list
         && data.artigoIds.size() <= 2000
-        && (data.artigoIds.size() == 0 || data.artigoIds[0] is string)
+        && (data.artigoIds.size() == 0 || (data.artigoIds[0] is string && data.artigoIds[0].size() <= 128))
+        && (!('grifoIds' in data) || (data.grifoIds is list && data.grifoIds.size() <= 2000 && (data.grifoIds.size() == 0 || (data.grifoIds[0] is string && data.grifoIds[0].size() <= 128))))
+        && (!('anotacaoIds' in data) || (data.anotacaoIds is list && data.anotacaoIds.size() <= 2000 && (data.anotacaoIds.size() == 0 || (data.anotacaoIds[0] is string && data.anotacaoIds[0].size() <= 128))))
+        && (!('notasLivres' in data) || (data.notasLivres is list && data.notasLivres.size() <= 200 && (data.notasLivres.size() == 0 || data.notasLivres[0] is map)))
+        && (!('incluirTodasMarcacoesDosArtigos' in data) || (data.incluirTodasMarcacoesDosArtigos is bool))
         && data.criadoEm is number
         && data.atualizadoEm is number;
     }
@@ -867,8 +877,13 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'nome',
             'descricao',
+            'cor',
             'tags',
             'artigoIds',
+            'grifoIds',
+            'anotacaoIds',
+            'notasLivres',
+            'incluirTodasMarcacoesDosArtigos',
             'criadoEm',
             'atualizadoEm',
             'updatedAt'

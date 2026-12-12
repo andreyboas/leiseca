@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { BookLoader, TelaCarregando } from '../BookLoader';
+import { BookLoader, CarregandoPagina, TelaCarregando } from '../BookLoader';
 
 describe('BookLoader', () => {
   it('renderiza os três livros e anuncia o carregamento para leitores de tela', () => {
@@ -21,5 +21,13 @@ describe('BookLoader', () => {
 
   it('TelaCarregando ocupa a tela com o texto', () => {
     expect(renderToStaticMarkup(<TelaCarregando texto="Abrindo…" />)).toContain('Abrindo…');
+  });
+
+  it('CarregandoPagina centraliza vertical e horizontalmente na área da página', () => {
+    const html = renderToStaticMarkup(<CarregandoPagina texto="Carregando painel…" />);
+    expect(html).toContain('h-full');
+    expect(html).toContain('items-center');
+    expect(html).toContain('justify-center');
+    expect(html).toContain('Carregando painel…');
   });
 });

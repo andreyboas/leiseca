@@ -136,7 +136,7 @@ export function BookLoader({
         </svg>
       </span>
       {mostrarTexto ? (
-        <span className="text-xs text-[var(--text-muted)]">{texto}</span>
+        <span className="text-center text-xs text-[var(--text-muted)]">{texto}</span>
       ) : (
         <span className="sr-only">{texto}</span>
       )}
@@ -147,7 +147,16 @@ export function BookLoader({
 /** Tela cheia centralizada, discreta e compacta, para quando o site inteiro está carregando. */
 export function TelaCarregando({ texto = 'Carregando sua biblioteca…' }: { texto?: string }) {
   return (
-    <div className="app-shell-height flex items-center justify-center bg-[var(--bg-canvas)] px-4">
+    <div className="app-shell-height flex w-full items-center justify-center bg-[var(--bg-canvas)] px-4">
+      <BookLoader size="md" texto={texto} mostrarTexto />
+    </div>
+  );
+}
+
+/** Centraliza a animação de carregamento no meio da área útil da página em qualquer tela. */
+export function CarregandoPagina({ texto = 'Carregando…' }: { texto?: string }) {
+  return (
+    <div className="flex h-full min-h-[240px] w-full items-center justify-center px-4 py-6">
       <BookLoader size="md" texto={texto} mostrarTexto />
     </div>
   );

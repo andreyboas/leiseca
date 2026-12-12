@@ -1,9 +1,10 @@
 import { ArrowUpRight, CalendarClock, Check, RotateCcw } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookLoader } from '@/src/components/BookLoader';
+import { CarregandoPagina } from '@/src/components/BookLoader';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
+import { obterClasseContainerPagina } from '@/src/utils/layoutClasses';
 import {
   formatarDataBR,
   formatarIntervaloDias,
@@ -57,15 +58,11 @@ export const SpacedReviewView: React.FC = () => {
     progressosRaw === undefined || codigosRaw === undefined || artigosRaw === undefined;
 
   if (carregandoRevisao) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <BookLoader size="md" mostrarTexto texto="Carregando fila de revisão…" />
-      </div>
-    );
+    return <CarregandoPagina texto="Carregando fila de revisão…" />;
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 space-y-6">
+    <div className={obterClasseContainerPagina('space-y-6')}>
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
           Revisão Espaçada
@@ -161,7 +158,7 @@ export const SpacedReviewView: React.FC = () => {
                   </div>
 
                   {aberto && (
-                    <div className="rounded-lg bg-[var(--bg-canvas)] p-4 text-sm text-[var(--text-primary)] leading-relaxed whitespace-pre-line font-legal-serif">
+                    <div className="rounded-lg bg-[var(--bg-canvas)] p-4 text-sm text-[var(--text-primary)] leading-relaxed whitespace-pre-line font-legal-sans">
                       {art.textoIntegral}
                     </div>
                   )}

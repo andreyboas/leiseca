@@ -285,6 +285,7 @@ export function prepararAppConfigNuvem(
     preferencias: sanitizarParaFirestore({
       ...CONFIGURACAO_PADRAO.preferencias,
       ...(cfg.preferencias || {}),
+      familiaFonte: 'sans',
       tamanhoFonte: normalizarTamanhoFonteLeitor(cfg.preferencias?.tamanhoFonte),
       escalaFonteInterface: normalizarEscalaFonteInterface(
         cfg.preferencias?.escalaFonteInterface
@@ -559,12 +560,56 @@ export function prepararColecaoNuvem(
   const nome = typeof col.nome === 'string' ? col.nome.trim() : '';
   if (!id || !nome) return null;
 
-  const artigoIds = Array.isArray(col.artigoIds)
-    ? col.artigoIds
-        .map((aId) => garantirIdSeguro(aId))
-        .filter((aId): aId is string => Boolean(aId))
-        .slice(0, 2000)
-    : [];
+  const limparListaIds = (lista: unknown): string[] =>
+    Array.isArray(lista)
+      ? Array.from(
+          new Set(
+            lista
+              .map((itemId) => garantirIdSeguro(itemId))
+              .filter((itemId): itemId is string => Boolean(itemId))
+          )
+        ).slice(0, 2000)
+      : [];
+
+  const artigoIds = limparListaIds(col.artigoIds);
+  const grifoIds = Array.isArray(col.grifoIds) ? limparListaIds(col.grifoIds) : undefined;
+  const anotacaoIds = Array.isArray(col.anotacaoIds)
+    ? limparListaIds(col.anotacaoIds)
+    : undefined;
+
+  const corLimpa =
+    typeof col.cor === 'string' && col.cor.trim().length >= 4
+      ? limitarTexto(col.cor.trim(), 30)
+      : undefined;
+
+  const notasLivres = Array.isArray(col.notasLivres)
+    ? col.notasLivres
+        .slice(0, 200)
+        .map((nota) => {
+          if (!nota || typeof nota !== 'object') return null;
+          const notaId = garantirIdSeguro(nota.id);
+          if (!notaId) return null;
+          const artId = garantirIdSeguro(nota.artigoId);
+          const codId = garantirIdSeguro(nota.codigoId);
+          return sanitizarParaFirestore({
+            id: notaId,
+            titulo: limitarTexto((nota.titulo || 'Nota').trim() || 'Nota', 200),
+            conteudoHtml: limitarTexto(sanitizarHtmlSeguro(nota.conteudoHtml || ''), 15000),
+            conteudoTexto: limitarTexto(nota.conteudoTexto || '', 15000),
+            ...(typeof nota.jurisprudencia === 'string' && nota.jurisprudencia.trim()
+              ? { jurisprudencia: limitarTexto(nota.jurisprudencia.trim(), 4000) }
+              : {}),
+            ...(artId ? { artigoId: artId } : {}),
+            ...(codId ? { codigoId: codId } : {}),
+            ...(typeof nota.corId === 'string' && nota.corId.trim()
+              ? { corId: limitarTexto(nota.corId.trim(), 80) }
+              : {}),
+            criadoEm: numeroFinito(nota.criadoEm, Date.now()),
+            atualizadoEm: numeroFinito(nota.atualizadoEm, Date.now()),
+          });
+        })
+        .filter((n): n is NonNullable<typeof n> => Boolean(n))
+    : undefined;
 
   return sanitizarParaFirestore({
     id,
@@ -573,6 +618,7 @@ export function prepararColecaoNuvem(
     ...(typeof col.descricao === 'string' && col.descricao.trim()
       ? { descricao: limitarTexto(col.descricao, 2000) }
       : {}),
+    ...(corLimpa ? { cor: corLimpa } : {}),
     ...(Array.isArray(col.tags)
       ? {
           tags: Array.from(
@@ -585,6 +631,12 @@ export function prepararColecaoNuvem(
         }
       : {}),
     artigoIds,
+    ...(grifoIds ? { grifoIds } : {}),
+    ...(anotacaoIds ? { anotacaoIds } : {}),
+    ...(notasLivres ? { notasLivres } : {}),
+    ...(typeof col.incluirTodasMarcacoesDosArtigos === 'boolean'
+      ? { incluirTodasMarcacoesDosArtigos: col.incluirTodasMarcacoesDosArtigos }
+      : {}),
     criadoEm: numeroFinito(col.criadoEm, Date.now()),
     atualizadoEm: numeroFinito(col.atualizadoEm, Date.now()),
   });
@@ -721,6 +773,7 @@ function deserializarRegistroRemoto(
       preferencias: {
         ...CONFIGURACAO_PADRAO.preferencias,
         ...(cfg.preferencias || {}),
+        familiaFonte: 'sans',
         tamanhoFonte: normalizarTamanhoFonteLeitor(cfg.preferencias?.tamanhoFonte),
         escalaFonteInterface: normalizarEscalaFonteInterface(
           cfg.preferencias?.escalaFonteInterface

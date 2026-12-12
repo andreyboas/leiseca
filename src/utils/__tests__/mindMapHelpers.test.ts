@@ -4,14 +4,22 @@ import type { Anotacao, Artigo, Codigo, Grifo } from '@/src/types/domain';
 const registrosPdfMapa = {
   opcoesConstructor: null as { orientation?: string; unit?: string; format?: string } | null,
   retangulos: [] as Array<{ x: number; y: number; w: number; h: number; style?: string; fillRgb?: number[] }>,
-  imagens: [] as Array<{ x: number; y: number; w: number; h: number }>,
-  textos: [] as Array<{ texto: string; x: number; y: number; align?: string }>,
+  imagens: [] as Array<{ x: number; y: number; w: number; h: number; opacidade?: number }>,
+  textos: [] as Array<{ texto: string; x: number; y: number; align?: string; opacidade?: number }>,
   links: [] as Array<{ url?: string; x: number; y: number; w: number; h: number }>,
+  iconesArredondados: [] as Array<{ x: number; y: number; w: number; h: number }>,
 };
 
 vi.mock('jspdf', () => {
+  class MockGState {
+    opacity: number;
+    constructor(params: { opacity?: number }) {
+      this.opacity = params.opacity ?? 1;
+    }
+  }
   class MockJsPdfMapa {
     private ultimoFill: number[] = [];
+    private opacidadeAtual = 1;
     internal = {
       pageSize: {
         getWidth: () => 841.89,
@@ -24,12 +32,16 @@ vi.mock('jspdf', () => {
       registrosPdfMapa.imagens = [];
       registrosPdfMapa.textos = [];
       registrosPdfMapa.links = [];
+      registrosPdfMapa.iconesArredondados = [];
     }
     setFont() {}
     setFontSize() {}
     setTextColor() {}
     setDrawColor() {}
     setLineWidth() {}
+    setGState(estado: { opacity?: number }) {
+      this.opacidadeAtual = estado?.opacity ?? 1;
+    }
     setFillColor(r: number, g: number, b: number) {
       this.ultimoFill = [r, g, b];
     }
@@ -43,9 +55,13 @@ vi.mock('jspdf', () => {
         fillRgb: [...this.ultimoFill],
       });
     }
+    roundedRect(x: number, y: number, w: number, h: number) {
+      registrosPdfMapa.iconesArredondados.push({ x, y, w, h });
+    }
+    circle() {}
     line() {}
     addImage(_data: string, _fmt: string, x: number, y: number, w: number, h: number) {
-      registrosPdfMapa.imagens.push({ x, y, w, h });
+      registrosPdfMapa.imagens.push({ x, y, w, h, opacidade: this.opacidadeAtual });
     }
     getTextWidth(texto: string) {
       return String(texto).length * 4.5;
@@ -58,13 +74,19 @@ vi.mock('jspdf', () => {
     }
     text(texto: string | string[], x: number, y: number, opts?: { align?: string }) {
       const linha = Array.isArray(texto) ? texto[0] : texto;
-      registrosPdfMapa.textos.push({ texto: String(linha), x, y, align: opts?.align });
+      registrosPdfMapa.textos.push({
+        texto: String(linha),
+        x,
+        y,
+        align: opts?.align,
+        opacidade: this.opacidadeAtual,
+      });
     }
     output() {
       return new Blob(['mock-mindmap-pdf'], { type: 'application/pdf' });
     }
   }
-  return { jsPDF: MockJsPdfMapa };
+  return { jsPDF: MockJsPdfMapa, GState: MockGState };
 });
 
 import {
@@ -323,23 +345,36 @@ describe('Utilitários de Mapas Mentais', () => {
     expect(fundo.w).toBeCloseTo(841.89, 1);
     expect(fundo.h).toBeCloseTo(595.28, 1);
 
-    // Logo justificada à esquerda e link do site no canto direito
+    // Logo justificada à esquerda e site + Instagram no canto direito com opacidade reduzida
     expect(registrosPdfMapa.imagens).toHaveLength(1);
     const logo = registrosPdfMapa.imagens[0];
     expect(logo.x).toBe(34);
     expect(logo.y).toBe(22);
+    expect(logo.opacidade).toBeLessThan(0.6);
 
-    const linkTexto = registrosPdfMapa.textos.find((t) => t.texto === 'estudandoleiseca.com.br');
+    const linkTexto = registrosPdfMapa.textos.find(
+      (t) => t.texto === 'estudodeleiseca.com.br' && t.align === 'right'
+    );
     expect(linkTexto).toBeDefined();
-    expect(linkTexto!.align).toBe('right');
-    expect(registrosPdfMapa.links[0]?.url).toBe('https://estudandoleiseca.com.br');
+    expect(linkTexto!.opacidade).toBeLessThan(0.6);
+    expect(registrosPdfMapa.links.some((l) => l.url === 'https://estudodeleiseca.com.br')).toBe(true);
+    expect(registrosPdfMapa.links.some((l) => l.url === 'https://instagram.com/estudodeleiseca')).toBe(true);
+    expect(registrosPdfMapa.iconesArredondados.length).toBeGreaterThanOrEqual(2);
+    expect(registrosPdfMapa.textos.some((t) => t.texto === '@estudodeleiseca')).toBe(true);
+    expect(registrosPdfMapa.textos.some((t) => t.texto.includes('Instagram:'))).toBe(false);
 
-    // Título centralizado após espaço de pelo menos duas linhas (~30pt)
+    // Rodapé inferior com site, ícone/@handle e contagem de páginas
+    expect(
+      registrosPdfMapa.textos.some((t) => t.texto === 'Página 1 de 1' && t.align === 'right' && t.y > 570)
+    ).toBe(true);
+
+    // Título centralizado após espaço de pelo menos duas linhas (~30pt) e opacidade normal restaurada
     const titulo = registrosPdfMapa.textos.find((t) =>
       t.texto.includes('Controle de Constitucionalidade')
     );
     expect(titulo).toBeDefined();
     expect(titulo!.align).toBe('center');
+    expect(titulo!.opacidade).toBe(1);
     expect(titulo!.x).toBeCloseTo(841.89 / 2, 1);
     expect(titulo!.y - (logo.y + logo.h)).toBeGreaterThanOrEqual(28);
   });

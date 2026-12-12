@@ -27,7 +27,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookLoader } from '@/src/components/BookLoader';
+import { CarregandoPagina } from '@/src/components/BookLoader';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type {
@@ -53,6 +53,7 @@ import {
   organizarLayoutMapaMental,
   sugerirPosicaoFilho,
 } from '@/src/utils/mindMapHelpers';
+import { obterClasseContainerPagina } from '@/src/utils/layoutClasses';
 import { formatarDataBR, formatarRotuloUnidade, MAX_TAGS_USUARIO, obterCorTagSegura } from '@/src/utils/studyHelpers';
 
 interface SnapshotMapa {
@@ -827,15 +828,11 @@ export const MindMapsView: React.FC = () => {
   // =========================================================================
   if (!mapaEdicao) {
     if (mapasRaw === undefined || codigosRaw === undefined || tagsRaw === undefined) {
-      return (
-        <div className="flex min-h-[60vh] items-center justify-center px-4">
-          <BookLoader size="md" mostrarTexto texto="Carregando mapas mentais…" />
-        </div>
-      );
+      return <CarregandoPagina texto="Carregando mapas mentais…" />;
     }
 
     return (
-      <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
+      <div className={obterClasseContainerPagina('space-y-6')}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">

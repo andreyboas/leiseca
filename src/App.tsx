@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  BookMarked,
   BookOpen,
   CalendarClock,
   CheckCircle2,
@@ -26,6 +27,7 @@ import { GlobalSearchModal } from '@/src/components/GlobalSearchModal';
 import { HomeDashboardView } from '@/src/components/HomeDashboardView';
 import { LibraryView } from '@/src/components/LibraryView';
 import { MindMapsView } from '@/src/components/MindMapsView';
+import { NotebooksView } from '@/src/components/NotebooksView';
 import { NotesDirectoryView } from '@/src/components/NotesDirectoryView';
 import { OfflineIndicator } from '@/src/components/OfflineIndicator';
 import { PWAInstallButton } from '@/src/components/PWAInstallButton';
@@ -42,11 +44,12 @@ interface NavItem {
   icone: React.ComponentType<{ className?: string }>;
 }
 
-const TITULO_PADRAO = 'Lei Seca — Estudo de Legislação';
+const TITULO_PADRAO = 'Estudo de Lei Seca — Estudo de Legislação';
 
 const ITENS_NAVEGACAO: NavItem[] = [
   { id: 'inicio', rotulo: 'Início', icone: Home },
   { id: 'biblioteca', rotulo: 'Biblioteca', icone: Library },
+  { id: 'cadernos', rotulo: 'Cadernos', icone: BookMarked },
   { id: 'leitor', rotulo: 'Leitor', icone: BookOpen },
   { id: 'anotacoes', rotulo: 'Anotações', icone: MessageSquareText },
   { id: 'revisao', rotulo: 'Revisão', icone: CalendarClock },
@@ -128,12 +131,14 @@ export default function App() {
   // Título da aba do navegador acompanha a seção atual (Início mantém o título padrão)
   useEffect(() => {
     if (!authReady || !user || !emailVerificado) {
-      document.title = `Entrar — Lei Seca`;
+      document.title = `Entrar — Estudo de Lei Seca`;
       return;
     }
     const secao = ITENS_NAVEGACAO.find((i) => i.id === pagina);
     document.title =
-      !secao || pagina === 'inicio' ? TITULO_PADRAO : `${secao.rotulo} — Lei Seca`;
+      !secao || pagina === 'inicio'
+        ? TITULO_PADRAO
+        : `${secao.rotulo} — Estudo de Lei Seca`;
   }, [authReady, user, emailVerificado, pagina]);
 
   // Atalho global Ctrl+B / Cmd+B para recolher/expandir barra lateral
@@ -446,7 +451,7 @@ export default function App() {
       {/* Área Principal */}
       <div className="flex flex-1 flex-col overflow-hidden min-w-0">
         {!modoFocoTotal && (
-          <header className="print-hidden safe-top flex h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 sm:px-6">
+          <header className="print-hidden safe-top flex h-14 shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 sm:px-6 lg:px-8">
             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -516,6 +521,7 @@ export default function App() {
               onAbrirUpload={() => setUploadModalAberto(true)}
             />
           )}
+          {pagina === 'cadernos' && <NotebooksView />}
           {pagina === 'leitor' && <ReaderView />}
           {pagina === 'anotacoes' && <NotesDirectoryView />}
           {pagina === 'revisao' && <SpacedReviewView />}

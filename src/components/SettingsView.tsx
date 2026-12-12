@@ -19,6 +19,7 @@ import { useAuth } from '@/src/contexts/AuthContext';
 import { db } from '@/src/db/database';
 import { executarSemHooksNuvem } from '@/src/services/cloudSync';
 import { type AbaConfiguracoes, useLeiSecaStore } from '@/src/store/useLeiSecaStore';
+import { obterClasseContainerPagina } from '@/src/utils/layoutClasses';
 import { sanitizarUrlSegura } from '@/src/utils/security';
 import {
   COR_TAG_PADRAO,
@@ -290,7 +291,7 @@ export const SettingsView: React.FC = () => {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 space-y-6">
+    <div className={obterClasseContainerPagina('space-y-6')}>
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
           Configurações
@@ -670,7 +671,7 @@ export const SettingsView: React.FC = () => {
                   partesUso.push(`${uso.anotacoes} ${uso.anotacoes === 1 ? 'nota' : 'notas'}`);
                 }
                 if (uso.colecoes > 0) {
-                  partesUso.push(`${uso.colecoes} ${uso.colecoes === 1 ? 'coleção' : 'coleções'}`);
+                  partesUso.push(`${uso.colecoes} ${uso.colecoes === 1 ? 'caderno' : 'cadernos'}`);
                 }
 
                 const valorInput = rascunhoNomeTag[tag.id] ?? tag.nome;

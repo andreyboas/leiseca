@@ -1,6 +1,13 @@
-import { jsPDF } from 'jspdf';
+import { GState, jsPDF } from 'jspdf';
+import {
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_URL,
+  SITE_LABEL,
+  SITE_URL,
+} from '@/src/config/siteBrand';
 import {
   carregarImagemCabecalhoPdf,
+  desenharLogoInstagramPdf,
   type ImagemCabecalhoPdf,
 } from '@/src/export/exporters';
 import type {
@@ -852,10 +859,11 @@ function renderizarMapaMentalEmCanvas(
   const incluirCabecalhoCanvas = !!opcoes.incluirCabecalhoCanvas;
   const temaEfetivo: TemaLeitura = fundoBrancoPuro ? 'claro' : opcoes.tema;
   const padding = opcoes.padding ?? (fundoBrancoPuro ? 24 : 64);
-  const cabecalhoAltura = incluirCabecalhoCanvas ? 52 : 0;
+  const cabecalhoAltura = incluirCabecalhoCanvas ? 56 : 0;
+  const rodapeAltura = incluirCabecalhoCanvas ? 30 : 0;
 
   const larguraConteudo = Math.ceil(maxX - minX + padding * 2);
-  const alturaConteudo = Math.ceil(maxY - minY + padding * 2 + cabecalhoAltura);
+  const alturaConteudo = Math.ceil(maxY - minY + padding * 2 + cabecalhoAltura + rodapeAltura);
   const largura = incluirCabecalhoCanvas ? Math.max(720, larguraConteudo) : Math.max(180, larguraConteudo);
   const altura = incluirCabecalhoCanvas ? Math.max(460, alturaConteudo) : Math.max(100, alturaConteudo);
 
@@ -896,13 +904,44 @@ function renderizarMapaMentalEmCanvas(
   ctx.fillStyle = bgCanvas;
   ctx.fillRect(0, 0, largura, altura);
 
+  const desenharLogoInstagramCanvas = (
+    x: number,
+    yTop: number,
+    tamanho: number,
+    cor: string
+  ) => {
+    ctx.save();
+    ctx.strokeStyle = cor;
+    ctx.fillStyle = cor;
+    ctx.lineWidth = Math.max(1, tamanho * 0.11);
+    desenharRetanguloArredondado(ctx, x, yTop, tamanho, tamanho, tamanho * 0.28);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x + tamanho / 2, yTop + tamanho / 2, tamanho * 0.23, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x + tamanho * 0.74, yTop + tamanho * 0.26, tamanho * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
   if (incluirCabecalhoCanvas) {
     ctx.fillStyle = textPrimary;
     ctx.font = 'bold 16px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(mapa.titulo, 32, 32);
+
+    ctx.save();
+    ctx.globalAlpha = 0.55;
     ctx.fillStyle = textMuted;
     ctx.font = '11px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Lei Seca · estudandoleiseca.com.br', 32, 48);
+    const prefixoHeader = `Lei Seca · ${SITE_LABEL}  ·  `;
+    ctx.fillText(prefixoHeader, 32, 48);
+    const xIconeHeader = 32 + ctx.measureText(prefixoHeader).width;
+    desenharLogoInstagramCanvas(xIconeHeader, 39.5, 9.5, textMuted);
+    ctx.fillText(INSTAGRAM_HANDLE, xIconeHeader + 13, 48);
+    ctx.restore();
   }
 
   // Centraliza caso largura/altura tenha atingido o piso mínimo
@@ -1001,6 +1040,22 @@ function renderizarMapaMentalEmCanvas(
   }
   ctx.restore();
 
+  if (incluirCabecalhoCanvas) {
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = textMuted;
+    ctx.font = '11px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'left';
+    const prefixoFooter = `${SITE_LABEL}  ·  `;
+    ctx.fillText(prefixoFooter, 32, altura - 14);
+    const xIconeFooter = 32 + ctx.measureText(prefixoFooter).width;
+    desenharLogoInstagramCanvas(xIconeFooter, altura - 22.5, 9.5, textMuted);
+    ctx.fillText(INSTAGRAM_HANDLE, xIconeFooter + 13, altura - 14);
+    ctx.textAlign = 'right';
+    ctx.fillText('Página 1 de 1', largura - 32, altura - 14);
+    ctx.restore();
+  }
+
   return { canvas, larguraLogica: largura, alturaLogica: altura };
 }
 
@@ -1054,26 +1109,68 @@ export function gerarPdfMapaMental(
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, larguraPagina, alturaPagina, 'F');
 
+  const aplicarOpacidadePdf = (opacidade: number) => {
+    const docComEstado = doc as unknown as { setGState?: (estado: unknown) => void };
+    if (typeof docComEstado.setGState === 'function' && typeof GState === 'function') {
+      docComEstado.setGState(new GState({ opacity: opacidade }));
+    }
+  };
+
   const margemX = 34;
-  const margemInferior = 26;
+  const margemInferior = 38;
   const larguraTotal = larguraPagina - margemX * 2;
   let y = 22;
 
-  const siteLink = 'estudandoleiseca.com.br';
-  const desenharLinkSiteDireita = (yBaseline: number) => {
+  const tamanhoIconeInsta = 7.2;
+  const gapIconeInsta = 3;
+  const desenharHandleInstagramPdf = (
+    xInicio: number,
+    yBaseline: number,
+    fontSize: number,
+    corRgb: [number, number, number]
+  ) => {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(30, 58, 138);
-    doc.text(siteLink, margemX + larguraTotal, yBaseline, { align: 'right' });
+    doc.setFontSize(fontSize);
+    const larguraHandle = doc.getTextWidth(INSTAGRAM_HANDLE);
+    const yIcone = yBaseline - tamanhoIconeInsta + 1.1;
+    desenharLogoInstagramPdf(doc, xInicio, yIcone, tamanhoIconeInsta, corRgb);
+    doc.setTextColor(corRgb[0], corRgb[1], corRgb[2]);
+    doc.text(INSTAGRAM_HANDLE, xInicio + tamanhoIconeInsta + gapIconeInsta, yBaseline);
+    const larguraTotalBloco = tamanhoIconeInsta + gapIconeInsta + larguraHandle;
     if (typeof doc.link === 'function') {
-      const larguraLink = doc.getTextWidth(siteLink);
-      doc.link(margemX + larguraTotal - larguraLink, yBaseline - 9, larguraLink, 12, {
-        url: `https://${siteLink}`,
+      doc.link(xInicio, yBaseline - 8, larguraTotalBloco, 11, {
+        url: INSTAGRAM_URL,
       });
     }
   };
 
-  // Cabeçalho: logo no canto esquerdo e link do site no canto direito
+  const desenharIdentificacaoCabecalhoDireita = (yBaseline: number) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(SITE_LABEL, margemX + larguraTotal, yBaseline, { align: 'right' });
+    if (typeof doc.link === 'function') {
+      const larguraLink = doc.getTextWidth(SITE_LABEL);
+      doc.link(margemX + larguraTotal - larguraLink, yBaseline - 8, larguraLink, 11, {
+        url: SITE_URL,
+      });
+    }
+
+    const yInsta = yBaseline + 10.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    const larguraBlocoInsta =
+      tamanhoIconeInsta + gapIconeInsta + doc.getTextWidth(INSTAGRAM_HANDLE);
+    desenharHandleInstagramPdf(
+      margemX + larguraTotal - larguraBlocoInsta,
+      yInsta,
+      7.5,
+      [100, 116, 139]
+    );
+  };
+
+  // Cabeçalho discreto (opacidade reduzida): logo à esquerda, site + Instagram à direita
+  aplicarOpacidadePdf(0.45);
   if (cabecalhoImagem?.dataUrl && cabecalhoImagem.larguraPx > 0 && cabecalhoImagem.alturaPx > 0) {
     const proporcao = cabecalhoImagem.larguraPx / cabecalhoImagem.alturaPx;
     let larguraImg = Math.min(larguraTotal * 0.34, 175);
@@ -1083,16 +1180,18 @@ export function gerarPdfMapaMental(
       larguraImg = alturaImg * proporcao;
     }
     doc.addImage(cabecalhoImagem.dataUrl, 'PNG', margemX, y, larguraImg, alturaImg);
-    desenharLinkSiteDireita(y + alturaImg / 2 + 3);
+    desenharIdentificacaoCabecalhoDireita(y + alturaImg / 2 - 1);
+    aplicarOpacidadePdf(1);
     // Espaço de pelo menos duas linhas (~30pt) entre o cabeçalho e o restante do conteúdo
-    y += Math.max(alturaImg, 14) + 30;
+    y += Math.max(alturaImg, 22) + 30;
   } else {
     y = 36;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
-    doc.setTextColor(30, 58, 138);
+    doc.setTextColor(71, 85, 105);
     doc.text('LEI SECA · MAPA MENTAL', margemX, y);
-    desenharLinkSiteDireita(y);
+    desenharIdentificacaoCabecalhoDireita(y - 2);
+    aplicarOpacidadePdf(1);
     y += 30;
   }
 
@@ -1168,6 +1267,33 @@ export function gerarPdfMapaMental(
       align: 'center',
     });
   }
+
+  // Rodapé inferior: site + logo do Instagram/@handle à esquerda e contagem de páginas à direita
+  const yLinhaRodape = alturaPagina - 26;
+  const yTextoRodape = alturaPagina - 14;
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.5);
+  doc.line(margemX, yLinhaRodape, margemX + larguraTotal, yLinhaRodape);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(SITE_LABEL, margemX, yTextoRodape);
+  const wSiteF = doc.getTextWidth(SITE_LABEL);
+  if (typeof doc.link === 'function') {
+    doc.link(margemX, yTextoRodape - 8, wSiteF, 11, { url: SITE_URL });
+  }
+
+  const separadorF = '  ·  ';
+  const wSepF = doc.getTextWidth(separadorF);
+  doc.setTextColor(148, 163, 184);
+  doc.text(separadorF, margemX + wSiteF, yTextoRodape);
+
+  const xInstaF = margemX + wSiteF + wSepF;
+  desenharHandleInstagramPdf(xInstaF, yTextoRodape, 8, [71, 85, 105]);
+
+  doc.setTextColor(100, 116, 139);
+  doc.text('Página 1 de 1', margemX + larguraTotal, yTextoRodape, { align: 'right' });
 
   return doc.output('blob');
 }

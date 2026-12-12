@@ -98,7 +98,7 @@ export const CONFIGURACAO_PADRAO: ConfiguracaoUsuario = {
   cores: CORES_PADRAO,
   preferencias: {
     tema: 'claro',
-    familiaFonte: 'serif',
+    familiaFonte: 'sans',
     tamanhoFonte: TAMANHO_FONTE_LEITOR_PADRAO,
     escalaFonteInterface: ESCALA_FONTE_INTERFACE_PADRAO,
     espacamentoLinha: 1.75,
@@ -441,6 +441,7 @@ export async function garantirConfiguracaoInicial(): Promise<ConfiguracaoUsuario
       preferencias: {
         ...CONFIGURACAO_PADRAO.preferencias,
         ...(existente.preferencias || {}),
+        familiaFonte: 'sans',
         tamanhoFonte: normalizarTamanhoFonteLeitor(existente.preferencias?.tamanhoFonte),
         escalaFonteInterface: normalizarEscalaFonteInterface(
           existente.preferencias?.escalaFonteInterface
@@ -622,7 +623,40 @@ export async function importarBackupCompleto(
   const colecoesSeguras = Array.isArray(payload.colecoes)
     ? payload.colecoes.filter(registroTemIdValido).map((col) => ({
         ...col,
+        ...(typeof col.cor === 'string' && col.cor.trim()
+          ? { cor: validarCorCssSegura(col.cor, '#2563eb') }
+          : {}),
         tags: normalizarListaTags(col.tags, 5),
+        artigoIds: Array.isArray(col.artigoIds)
+          ? col.artigoIds.filter((id): id is string => typeof id === 'string').slice(0, 2000)
+          : [],
+        ...(Array.isArray(col.grifoIds)
+          ? {
+              grifoIds: col.grifoIds
+                .filter((id): id is string => typeof id === 'string')
+                .slice(0, 2000),
+            }
+          : {}),
+        ...(Array.isArray(col.anotacaoIds)
+          ? {
+              anotacaoIds: col.anotacaoIds
+                .filter((id): id is string => typeof id === 'string')
+                .slice(0, 2000),
+            }
+          : {}),
+        ...(Array.isArray(col.notasLivres)
+          ? {
+              notasLivres: col.notasLivres
+                .filter(registroTemIdValido)
+                .slice(0, 200)
+                .map((nota) => ({
+                  ...nota,
+                  titulo: typeof nota.titulo === 'string' ? nota.titulo.slice(0, 200) : 'Nota',
+                  conteudoHtml: sanitizarHtmlSeguro(nota.conteudoHtml || ''),
+                  conteudoTexto: typeof nota.conteudoTexto === 'string' ? nota.conteudoTexto : '',
+                })),
+            }
+          : {}),
       }))
     : [];
   const progressosSeguros = Array.isArray(payload.progressos)
@@ -675,6 +709,7 @@ export async function importarBackupCompleto(
       preferencias: {
         ...CONFIGURACAO_PADRAO.preferencias,
         ...(c.preferencias && typeof c.preferencias === 'object' ? c.preferencias : {}),
+        familiaFonte: 'sans',
         tamanhoFonte: normalizarTamanhoFonteLeitor(c.preferencias?.tamanhoFonte),
         escalaFonteInterface: normalizarEscalaFonteInterface(
           c.preferencias?.escalaFonteInterface

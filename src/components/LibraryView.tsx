@@ -1,12 +1,13 @@
 import {
   ArrowLeft,
+  ArrowUpRight,
+  BookMarked,
   BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
   Download,
   Edit2,
-  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -23,12 +24,14 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookLoader } from '@/src/components/BookLoader';
+import { CarregandoPagina } from '@/src/components/BookLoader';
 import { BrandLogo } from '@/src/components/BrandLogo';
 import { db } from '@/src/db/database';
 import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { Artigo, Codigo, Pasta } from '@/src/types/domain';
+import { obterCorCadernoSegura } from '@/src/utils/cadernoHelpers';
+import { obterClasseContainerPagina } from '@/src/utils/layoutClasses';
 import {
   buscarArtigosRankeados,
   codigoCorrespondeBusca,
@@ -55,6 +58,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 }) => {
   const {
     abrirArtigoNoLeitor,
+    abrirCaderno,
     excluirCodigo,
     atualizarCodigoDoSenado,
     carregarAmostraDemonstracao,
@@ -961,15 +965,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     tagsRaw === undefined;
 
   if (carregandoBiblioteca) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <BookLoader size="md" mostrarTexto texto="Carregando biblioteca e pastas…" />
-      </div>
-    );
+    return <CarregandoPagina texto="Carregando biblioteca e pastas…" />;
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-5">
+    <div className={obterClasseContainerPagina('space-y-5')}>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
@@ -1700,18 +1700,25 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </div>
       </div>
 
-      {/* Coleções Personalizadas */}
+      {/* Cadernos Específicos */}
       <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Coleções personalizadas
+              Cadernos específicos
             </h2>
             <p className="text-xs text-[var(--text-muted)]">
-              Agrupe artigos, súmulas ou decisões estratégicas de vários documentos (ex.: “Mais cobrados na OAB”).
+              Isole disciplinas reunindo artigos, grifos, anotações e resumos para estudar, imprimir ou exportar.
             </p>
           </div>
-          <FileText className="h-5 w-5 text-[var(--text-muted)]" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => navegarPara('cadernos')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
+          >
+            <BookMarked className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+            Abrir área de Cadernos
+          </button>
         </div>
 
         <form
@@ -1728,7 +1735,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             type="text"
             value={novaColecaoNome}
             onChange={(e) => setNovaColecaoNome(e.target.value)}
-            placeholder="Nome da coleção (ex: Artigos mais cobrados)"
+            placeholder="Nome do caderno (ex: Direito Constitucional — Direitos Fundamentais)"
             className="w-full min-w-0 sm:w-auto sm:flex-1 sm:min-w-[200px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
           />
           <input
@@ -1740,10 +1747,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Criar coleção
+            Criar caderno
           </button>
         </form>
 
@@ -1754,11 +1761,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               const editandoTagsCol = tagMenuColecaoId === col.id;
               return (
                 <div key={col.id} className="p-4 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1">
-                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                        {col.nome}
-                      </h3>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: obterCorCadernoSegura(col.cor) }}
+                        />
+                        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                          {col.nome}
+                        </h3>
+                      </div>
                       {col.descricao && (
                         <p className="text-xs text-[var(--text-muted)]">{col.descricao}</p>
                       )}
@@ -1782,17 +1795,26 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                        {col.artigoIds.length} item(ns)
+                        {col.artigoIds.length} art. ·{' '}
+                        {(col.anotacaoIds?.length || 0) + (col.notasLivres?.length || 0)} nota(s)
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => abrirCaderno(col.id)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
+                      >
+                        Abrir caderno
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
                           setTagMenuColecaoId(editandoTagsCol ? null : col.id)
                         }
-                        title={`Tags da coleção ${col.nome}`}
-                        aria-label={`Tags da coleção ${col.nome}`}
+                        title={`Tags do caderno ${col.nome}`}
+                        aria-label={`Tags do caderno ${col.nome}`}
                         className={`rounded p-1 cursor-pointer ${
                           editandoTagsCol || tagsCol.length > 0
                             ? 'text-[var(--accent-primary)] bg-[var(--bg-subtle)]'
@@ -1805,7 +1827,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         type="button"
                         onClick={() => excluirColecao(col.id)}
                         className="rounded p-1 text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
-                        aria-label={`Excluir coleção ${col.nome}`}
+                        aria-label={`Excluir caderno ${col.nome}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>

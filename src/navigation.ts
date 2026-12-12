@@ -8,6 +8,7 @@ import type { PaginaAtiva } from '@/src/store/useLeiSecaStore';
 const SECOES: readonly PaginaAtiva[] = [
   'inicio',
   'biblioteca',
+  'cadernos',
   'leitor',
   'anotacoes',
   'revisao',

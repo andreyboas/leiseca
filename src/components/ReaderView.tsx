@@ -2,6 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowLeft,
   ArrowRight,
+  BookMarked,
   Check,
   ChevronDown,
   ChevronRight,
@@ -32,7 +33,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookLoader } from '@/src/components/BookLoader';
+import { BookLoader, CarregandoPagina } from '@/src/components/BookLoader';
 import { db } from '@/src/db/database';
 import { formatarHierarquiaResumo, obterNiveisHierarquia } from '@/src/parser/legalParser';
 import {
@@ -56,6 +57,7 @@ import {
   normalizarTextoBusca,
   pontuarArtigoParaBusca,
 } from '@/src/utils/librarySearch';
+import { obterCorCadernoSegura } from '@/src/utils/cadernoHelpers';
 import {
   CORES_SUGESTAO_TAG,
   formatarRotuloUnidade,
@@ -165,6 +167,9 @@ export const ReaderView: React.FC = () => {
     alternarFavorito,
     definirStatusEstudo,
     alternarArtigoEmColecao,
+    alternarGrifoEmColecao,
+    alternarAnotacaoEmColecao,
+    abrirCaderno,
     criarColecao,
     criarTag,
     alternarTagCodigo,
@@ -380,6 +385,8 @@ export const ReaderView: React.FC = () => {
 
   const [selecaoPendente, setSelecaoPendente] = useState<SelecaoPendente | null>(null);
   const [grifoPopover, setGrifoPopover] = useState<GrifoAtivoPopover | null>(null);
+  const [grifoPopoverCadernoAberto, setGrifoPopoverCadernoAberto] = useState(false);
+  const [notaCadernoAbertoId, setNotaCadernoAbertoId] = useState<string | null>(null);
 
   // Composer de nova nota no painel direito
   const [novaNotaDados, setNovaNotaDados] = useState<{
@@ -821,8 +828,16 @@ export const ReaderView: React.FC = () => {
   useEffect(() => {
     setSelecaoPendente(null);
     setGrifoPopover(null);
+    setGrifoPopoverCadernoAberto(false);
+    setNotaCadernoAbertoId(null);
     setPopoverTagsCodigo(false);
   }, [codigoAtivo?.id, artigoAtivoId]);
+
+  useEffect(() => {
+    if (!grifoPopover) {
+      setGrifoPopoverCadernoAberto(false);
+    }
+  }, [grifoPopover]);
 
   const aplicarGrifoComCor = useCallback(
     async (corId: string) => {
@@ -977,11 +992,7 @@ export const ReaderView: React.FC = () => {
   }, [buscaArvore, pastas, codigos, codigoAtivo?.id, gruposArvore.length, mapaPastas]);
 
   if (codigosRaw === undefined || pastasRaw === undefined) {
-    return (
-      <div className="flex h-full items-center justify-center p-6">
-        <BookLoader size="md" mostrarTexto texto="Carregando leitor e documentos…" />
-      </div>
-    );
+    return <CarregandoPagina texto="Carregando leitor e documentos…" />;
   }
 
   if (!codigoAtivo) {
@@ -1603,9 +1614,7 @@ export const ReaderView: React.FC = () => {
             fontSize: `calc(${preferencias.tamanhoFonte}px * var(--app-font-scale, 1))`,
             lineHeight: preferencias.espacamentoLinha,
           }}
-          className={`legal-prose-wrap space-y-3.5 selection:bg-amber-200 selection:text-slate-900 ${
-            preferencias.familiaFonte === 'serif' ? 'font-legal-serif' : 'font-legal-sans'
-          }`}
+          className="legal-prose-wrap space-y-3.5 selection:bg-amber-200 selection:text-slate-900 font-legal-sans"
         >
           {art.blocos.map((bloco) => (
             <ArticleBlockRenderer
@@ -1985,36 +1994,6 @@ export const ReaderView: React.FC = () => {
                     </div>
 
                     <div>
-                      <span className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
-                        Fonte
-                      </span>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => atualizarPreferencias({ familiaFonte: 'serif' })}
-                          className={`rounded-lg border py-1.5 text-xs font-legal-serif cursor-pointer ${
-                            preferencias.familiaFonte === 'serif'
-                              ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                              : 'border-[var(--border-hairline)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          Serifa (Lora)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => atualizarPreferencias({ familiaFonte: 'sans' })}
-                          className={`rounded-lg border py-1.5 text-xs cursor-pointer ${
-                            preferencias.familiaFonte === 'sans'
-                              ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                              : 'border-[var(--border-hairline)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          Sem serifa
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
                       <div className="flex justify-between text-xs text-[var(--text-muted)] mb-1">
                         <span>Tamanho do texto</span>
                         <span className="font-mono-tabular">{preferencias.tamanhoFonte}px</span>
@@ -2160,8 +2139,8 @@ export const ReaderView: React.FC = () => {
         </>
       ) : (
         /* Barra mínima do Modo Foco Total — responsiva e alinhada para mobile, tablet e desktop */
-        <header className="print-hidden shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-xs pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-2 px-3 sm:px-6">
-          <div className="mx-auto flex min-h-[2.5rem] w-full max-w-5xl items-center justify-between gap-2 sm:gap-4">
+        <header className="print-hidden shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-xs pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-2 px-3 sm:px-6 lg:px-10 xl:px-16 2xl:px-20">
+          <div className="mx-auto flex min-h-[2.5rem] w-full max-w-4xl xl:max-w-[940px] 2xl:max-w-5xl items-center justify-between gap-2 sm:gap-4">
             <span className="flex-1 min-w-0 truncate text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
               {codigoAtivo.sigla}
               {artigoAtivo ? ` · ${formatarRotuloUnidade(artigoAtivo, { curto: true })}` : ''}
@@ -2378,8 +2357,13 @@ export const ReaderView: React.FC = () => {
         {/* Coluna 2: Viewport Principal de Leitura centralizado com margens equilibradas */}
         <main className="print-area relative flex-1 overflow-hidden bg-[var(--bg-canvas)]">
           {preferencias.modoVisualizacao === 'foco' ? (
-            <div className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-6 sm:py-8">
-              <div className="mx-auto w-full max-w-5xl space-y-6">
+            <div className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-6 sm:py-8 lg:px-10 xl:px-16 2xl:px-20">
+              {!artigosProntos && !artigoAtivo ? (
+                <div className="flex h-full min-h-[240px] w-full items-center justify-center">
+                  <BookLoader size="md" mostrarTexto texto="Carregando documento…" />
+                </div>
+              ) : (
+                <div className="mx-auto w-full max-w-4xl xl:max-w-[940px] 2xl:max-w-5xl space-y-6">
                 {artigoAtivo ? (
                   <>
                     {renderCartaoArtigo(artigoAtivo)}
@@ -2404,44 +2388,81 @@ export const ReaderView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPopoverColecao(!popoverColecao)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
                         >
-                          <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                          Coleções
+                          <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
+                          Cadernos
                         </button>
 
                         {popoverColecao && (
-                          <div className="absolute bottom-full right-0 z-40 mb-2 w-64 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xl space-y-2">
-                            <p className="text-xs font-semibold text-[var(--text-primary)]">
-                              Salvar em coleção
-                            </p>
-                            <div className="max-h-40 overflow-y-auto space-y-1">
-                              {colecoes.map((col) => {
-                                const marcado = col.artigoIds.includes(artigoAtivo.id);
-                                return (
-                                  <label
-                                    key={col.id}
-                                    className="flex items-center gap-2 rounded px-1.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={marcado}
-                                      onChange={() =>
-                                        alternarArtigoEmColecao(col.id, artigoAtivo.id)
-                                      }
-                                    />
-                                    <span className="truncate">{col.nome}</span>
-                                  </label>
-                                );
-                              })}
+                          <div className="absolute bottom-full right-0 z-40 mb-2 w-72 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xl space-y-2">
+                            <div className="flex items-center justify-between">
+                              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                                Salvar em caderno
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPopoverColecao(false);
+                                  navegarPara('cadernos');
+                                }}
+                                className="text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                              >
+                                Gerenciar
+                              </button>
+                            </div>
+                            <div className="max-h-44 overflow-y-auto space-y-1">
+                              {colecoes.length === 0 ? (
+                                <p className="py-1 text-xs text-[var(--text-muted)]">
+                                  Nenhum caderno criado ainda.
+                                </p>
+                              ) : (
+                                colecoes.map((col) => {
+                                  const marcado = col.artigoIds.includes(artigoAtivo.id);
+                                  return (
+                                    <div
+                                      key={col.id}
+                                      className="flex items-center justify-between gap-1 rounded px-1.5 py-1 hover:bg-[var(--bg-subtle)]"
+                                    >
+                                      <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={marcado}
+                                          onChange={() =>
+                                            alternarArtigoEmColecao(col.id, artigoAtivo.id)
+                                          }
+                                        />
+                                        <span
+                                          className="h-2 w-2 rounded-xs shrink-0"
+                                          style={{
+                                            backgroundColor: obterCorCadernoSegura(col.cor),
+                                          }}
+                                        />
+                                        <span className="truncate">{col.nome}</span>
+                                      </label>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPopoverColecao(false);
+                                          abrirCaderno(col.id);
+                                        }}
+                                        title={`Abrir caderno ${col.nome}`}
+                                        className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                                      >
+                                        Abrir
+                                      </button>
+                                    </div>
+                                  );
+                                })
+                              )}
                             </div>
                             <div className="flex gap-1.5 border-t border-[var(--border-hairline)] pt-2">
                               <input
                                 type="text"
                                 value={novaColecaoNome}
                                 onChange={(e) => setNovaColecaoNome(e.target.value)}
-                                placeholder="Nova coleção..."
-                                className="flex-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+                                placeholder="Novo caderno..."
+                                className="flex-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-xs text-[var(--text-primary)]"
                               />
                               <button
                                 type="button"
@@ -2451,7 +2472,7 @@ export const ReaderView: React.FC = () => {
                                   await alternarArtigoEmColecao(col.id, artigoAtivo.id);
                                   setNovaColecaoNome('');
                                 }}
-                                className="rounded bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-medium text-white cursor-pointer"
+                                className="rounded bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-medium text-white cursor-pointer whitespace-nowrap"
                               >
                                 Criar
                               </button>
@@ -2471,22 +2492,19 @@ export const ReaderView: React.FC = () => {
                       </button>
                     </div>
                   </>
-                ) : !artigosProntos ? (
-                  <div className="flex justify-center py-8">
-                    <BookLoader size="md" mostrarTexto texto="Carregando documento…" />
-                  </div>
                 ) : (
-                  <p className="text-center text-sm text-[var(--text-muted)]">
+                  <p className="py-10 text-center text-sm text-[var(--text-muted)]">
                     Nenhum item estruturado encontrado neste documento.
                   </p>
                 )}
-              </div>
+                </div>
+              )}
             </div>
           ) : (
             /* MODO LISTA CONTÍNUA VIRTUALIZADA */
-            <div ref={listaScrollRef} className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-6 sm:py-6">
+            <div ref={listaScrollRef} className="touch-scroll overscroll-contain h-full overflow-y-auto px-3 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-16 2xl:px-20">
               {!artigosProntos ? (
-                <div className="flex justify-center py-12">
+                <div className="flex h-full min-h-[240px] w-full items-center justify-center">
                   <BookLoader size="md" mostrarTexto texto="Carregando documento…" />
                 </div>
               ) : artigos.length === 0 ? (
@@ -2495,7 +2513,7 @@ export const ReaderView: React.FC = () => {
                 </p>
               ) : (
                 <div
-                  className="relative mx-auto w-full max-w-5xl"
+                  className="relative mx-auto w-full max-w-4xl xl:max-w-[940px] 2xl:max-w-5xl"
                   style={{ height: `${virtualizer.getTotalSize()}px` }}
                 >
                   {virtualizer.getVirtualItems().map((virtualRow) => {
@@ -2607,78 +2625,148 @@ export const ReaderView: React.FC = () => {
                   ? 'translate(-50%, -100%)'
                   : 'translate(-50%, 0)',
               }}
-              className="print-hidden fixed z-50 flex w-max max-w-[calc(100vw-1rem)] flex-wrap items-center justify-center gap-1 sm:gap-1.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 sm:px-3 py-2 shadow-2xl"
+              className="print-hidden fixed z-50 flex w-max max-w-[calc(100vw-1rem)] flex-col gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 sm:px-3 py-2 shadow-2xl"
               role="toolbar"
               aria-label="Opções do grifo"
             >
-              {cores.map((cor) => (
+              <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
+                {cores.map((cor) => (
+                  <button
+                    key={cor.id}
+                    type="button"
+                    onClick={async () => {
+                      await alterarCorGrifo(grifoPopover.grifo.id, cor.id);
+                      setGrifoPopover(null);
+                    }}
+                    title={
+                      cor.significado
+                        ? `Trocar para ${cor.nome} (${cor.significado})`
+                        : `Trocar para ${cor.nome}`
+                    }
+                    aria-label={`Trocar para ${cor.nome}`}
+                    style={{
+                      backgroundColor: cor.hexBg,
+                      borderColor: cor.hexBorder,
+                    }}
+                    className={`h-8 w-8 rounded-full border cursor-pointer ${
+                      grifoPopover.grifo.corId === cor.id ? 'ring-2 ring-[var(--accent-primary)]' : ''
+                    }`}
+                  />
+                ))}
+
+                <div className="mx-0.5 hidden sm:block h-5 w-px bg-[var(--border-hairline)]" />
+
                 <button
-                  key={cor.id}
                   type="button"
-                  onClick={async () => {
-                    await alterarCorGrifo(grifoPopover.grifo.id, cor.id);
+                  onClick={() => {
+                    const g = grifoPopover.grifo;
+                    setPainelNotasAberto(true);
+                    setNovaNotaDados({
+                      artigoId: g.artigoId,
+                      blocoId: g.blocoId,
+                      grifoId: g.id,
+                      inicio: g.inicio,
+                      fim: g.fim,
+                      trechoSelecionado: g.trecho,
+                      corId: g.corId,
+                    });
                     setGrifoPopover(null);
                   }}
-                  title={
-                    cor.significado
-                      ? `Trocar para ${cor.nome} (${cor.significado})`
-                      : `Trocar para ${cor.nome}`
-                  }
-                  aria-label={`Trocar para ${cor.nome}`}
-                  style={{
-                    backgroundColor: cor.hexBg,
-                    borderColor: cor.hexBorder,
-                  }}
-                  className={`h-8 w-8 rounded-full border cursor-pointer ${
-                    grifoPopover.grifo.corId === cor.id ? 'ring-2 ring-[var(--accent-primary)]' : ''
+                  className="min-h-[34px] rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
+                >
+                  Anotar
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setGrifoPopoverCadernoAberto((v) => !v)}
+                  className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                    grifoPopoverCadernoAberto
+                      ? 'bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
                   }`}
-                />
-              ))}
+                >
+                  <BookMarked className="h-3.5 w-3.5" aria-hidden="true" />
+                  Caderno
+                </button>
 
-              <div className="mx-0.5 hidden sm:block h-5 w-px bg-[var(--border-hairline)]" />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await removerGrifo(grifoPopover.grifo.id);
+                    setGrifoPopover(null);
+                  }}
+                  title="Remover grifo"
+                  aria-label="Remover grifo"
+                  className="inline-flex h-8 w-8 sm:h-[34px] sm:w-[34px] items-center justify-center rounded-xl text-red-600 hover:bg-red-50 dark:text-red-400 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const g = grifoPopover.grifo;
-                  setPainelNotasAberto(true);
-                  setNovaNotaDados({
-                    artigoId: g.artigoId,
-                    blocoId: g.blocoId,
-                    grifoId: g.id,
-                    inicio: g.inicio,
-                    fim: g.fim,
-                    trechoSelecionado: g.trecho,
-                    corId: g.corId,
-                  });
-                  setGrifoPopover(null);
-                }}
-                className="min-h-[34px] rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
-              >
-                Anotar
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setGrifoPopover(null)}
+                  className="inline-flex h-8 w-8 sm:h-[34px] sm:w-[34px] items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  aria-label="Fechar opções do grifo"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={async () => {
-                  await removerGrifo(grifoPopover.grifo.id);
-                  setGrifoPopover(null);
-                }}
-                title="Remover grifo"
-                aria-label="Remover grifo"
-                className="inline-flex h-8 w-8 sm:h-[34px] sm:w-[34px] items-center justify-center rounded-xl text-red-600 hover:bg-red-50 dark:text-red-400 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setGrifoPopover(null)}
-                className="inline-flex h-8 w-8 sm:h-[34px] sm:w-[34px] items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                aria-label="Fechar opções do grifo"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+              {grifoPopoverCadernoAberto && (
+                <div className="border-t border-[var(--border-hairline)] pt-2 space-y-1.5 max-w-[290px]">
+                  <p className="text-[11px] font-semibold text-[var(--text-primary)]">
+                    Vincular grifo a caderno
+                  </p>
+                  {colecoes.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGrifoPopover(null);
+                        navegarPara('cadernos');
+                      }}
+                      className="text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                    >
+                      Criar primeiro caderno →
+                    </button>
+                  ) : (
+                    <div className="max-h-36 overflow-y-auto space-y-1">
+                      {colecoes.map((col) => {
+                        const vinculado = (col.grifoIds || []).includes(
+                          grifoPopover.grifo.id
+                        );
+                        return (
+                          <button
+                            key={col.id}
+                            type="button"
+                            onClick={() =>
+                              void alternarGrifoEmColecao(
+                                col.id,
+                                grifoPopover.grifo.id,
+                                grifoPopover.grifo.artigoId
+                              )
+                            }
+                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                          >
+                            <span className="inline-flex items-center gap-1.5 truncate">
+                              <span
+                                className="h-2 w-2 rounded-xs shrink-0"
+                                style={{
+                                  backgroundColor: obterCorCadernoSegura(col.cor),
+                                }}
+                              />
+                              <span className="truncate">{col.nome}</span>
+                            </span>
+                            {vinculado && (
+                              <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </main>
@@ -2793,33 +2881,118 @@ export const ReaderView: React.FC = () => {
                   </p>
                 </div>
               ) : (
-                notasDoArtigoAtivo.map((nota) => (
-                  <div
-                    key={nota.id}
-                    className={`rounded-xl border p-3.5 transition-colors ${
-                      notaDestacadaId === nota.id
-                        ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)]'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)]'
-                    }`}
-                  >
-                    <RichNoteEditor
-                      conteudoInicialHtml={nota.conteudoHtml}
-                      jurisprudenciaInicial={nota.jurisprudencia}
-                      tagsIniciais={nota.tags}
-                      trechoSelecionado={nota.trechoSelecionado}
-                      autosave
-                      onSalvar={async (dados) => {
-                        await salvarAnotacao({
-                          ...nota,
-                          ...dados,
-                        });
-                      }}
-                      onExcluir={async () => {
-                        await removerAnotacao(nota.id);
-                      }}
-                    />
-                  </div>
-                ))
+                notasDoArtigoAtivo.map((nota) => {
+                  const cadernosDaNota = colecoes.filter((col) =>
+                    (col.anotacaoIds || []).includes(nota.id)
+                  );
+                  const menuAberto = notaCadernoAbertoId === nota.id;
+                  return (
+                    <div
+                      key={nota.id}
+                      className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
+                        notaDestacadaId === nota.id
+                          ? 'border-[var(--accent-primary)] bg-[var(--bg-subtle)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)]'
+                      }`}
+                    >
+                      <RichNoteEditor
+                        conteudoInicialHtml={nota.conteudoHtml}
+                        jurisprudenciaInicial={nota.jurisprudencia}
+                        tagsIniciais={nota.tags}
+                        trechoSelecionado={nota.trechoSelecionado}
+                        autosave
+                        onSalvar={async (dados) => {
+                          await salvarAnotacao({
+                            ...nota,
+                            ...dados,
+                          });
+                        }}
+                        onExcluir={async () => {
+                          await removerAnotacao(nota.id);
+                        }}
+                      />
+
+                      <div className="border-t border-[var(--border-hairline)] pt-2 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {cadernosDaNota.map((col) => (
+                              <button
+                                key={col.id}
+                                type="button"
+                                onClick={() => abrirCaderno(col.id)}
+                                title={`Abrir caderno ${col.nome}`}
+                                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                              >
+                                <span
+                                  className="h-1.5 w-1.5 rounded-xs shrink-0"
+                                  style={{
+                                    backgroundColor: obterCorCadernoSegura(col.cor),
+                                  }}
+                                />
+                                {col.nome}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNotaCadernoAbertoId(menuAberto ? null : nota.id)
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
+                          >
+                            <BookMarked className="h-3 w-3" aria-hidden="true" />
+                            {cadernosDaNota.length > 0 ? 'Cadernos' : 'Enviar p/ caderno'}
+                          </button>
+                        </div>
+
+                        {menuAberto && (
+                          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 space-y-1">
+                            {colecoes.length === 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => navegarPara('cadernos')}
+                                className="text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                              >
+                                Criar primeiro caderno →
+                              </button>
+                            ) : (
+                              colecoes.map((col) => {
+                                const vinculada = (col.anotacaoIds || []).includes(nota.id);
+                                return (
+                                  <button
+                                    key={col.id}
+                                    type="button"
+                                    onClick={() =>
+                                      void alternarAnotacaoEmColecao(
+                                        col.id,
+                                        nota.id,
+                                        nota.artigoId
+                                      )
+                                    }
+                                    className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                                  >
+                                    <span className="inline-flex items-center gap-1.5 truncate">
+                                      <span
+                                        className="h-2 w-2 rounded-xs shrink-0"
+                                        style={{
+                                          backgroundColor: obterCorCadernoSegura(col.cor),
+                                        }}
+                                      />
+                                      <span className="truncate">{col.nome}</span>
+                                    </span>
+                                    {vinculada && (
+                                      <Check className="h-3 w-3 shrink-0 text-[var(--accent-primary)]" />
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </aside>

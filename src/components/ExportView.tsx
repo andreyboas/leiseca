@@ -1,7 +1,7 @@
 import { Download, FileUp, Upload } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookLoader } from '@/src/components/BookLoader';
+import { BookLoader, CarregandoPagina } from '@/src/components/BookLoader';
 import { db, importarBackupCompleto } from '@/src/db/database';
 import {
   type AgrupamentoExportacao,
@@ -15,6 +15,7 @@ import { segmentarTextoComGrifos } from '@/src/parser/anchor';
 import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { BackupCompleto } from '@/src/types/domain';
+import { obterClasseContainerPagina } from '@/src/utils/layoutClasses';
 import { MAX_BACKUP_JSON_BYTES, parseJsonSeguro } from '@/src/utils/security';
 import { formatarDataBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
 
@@ -97,7 +98,7 @@ export const ExportView: React.FC = () => {
   const anotacoesCodigo = anotacoesCodigoRaw || [];
 
   const dadosPreparados = useMemo(() => {
-    if (!codigoAtual || carregandoPrevia) return null;
+    if (carregandoPrevia || !codigoAtual) return null;
     return prepararDadosExportacao(
       codigoAtual,
       artigosCodigo,
@@ -179,15 +180,11 @@ export const ExportView: React.FC = () => {
   };
 
   if (codigosRaw === undefined) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <BookLoader size="md" mostrarTexto texto="Carregando documentos para exportação…" />
-      </div>
-    );
+    return <CarregandoPagina texto="Carregando documentos para exportação…" />;
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
+    <div className={obterClasseContainerPagina('space-y-6')}>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
@@ -396,7 +393,9 @@ export const ExportView: React.FC = () => {
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              {exportando ? 'Gerando arquivo…' : `Baixar ${formato.toUpperCase()} (${dadosPreparados?.artigosFiltrados.length || 0} art.)`}
+              {exportando
+                ? 'Gerando arquivo…'
+                : `Baixar ${formato.toUpperCase()} (${dadosPreparados?.artigosFiltrados.length || 0} art.)`}
             </button>
 
             {exportando && (
@@ -483,7 +482,8 @@ export const ExportView: React.FC = () => {
                     {dadosPreparados.codigo.nome} ({dadosPreparados.codigo.sigla})
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Exportado em {formatarDataBR(Date.now())} · {dadosPreparados.artigosFiltrados.length} artigo(s)
+                    Exportado em {formatarDataBR(Date.now())} ·{' '}
+                    {dadosPreparados.artigosFiltrados.length} artigo(s)
                   </p>
                   <div className="pt-2 space-y-1.5">
                     <p className="text-xs font-semibold text-[var(--text-secondary)]">

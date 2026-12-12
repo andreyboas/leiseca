@@ -67,10 +67,6 @@ picture {
   height: auto;
 }
 
-.font-legal-serif {
-  font-family: 'Lora', Georgia, serif;
-}
-
 .font-legal-sans {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }

@@ -193,12 +193,30 @@ export interface Tag {
   atualizadoEm?: number;
 }
 
+export interface NotaCaderno {
+  id: string;
+  titulo: string;
+  conteudoHtml: string;
+  conteudoTexto: string;
+  jurisprudencia?: string;
+  artigoId?: string;
+  codigoId?: string;
+  corId?: string;
+  criadoEm: number;
+  atualizadoEm: number;
+}
+
 export interface Colecao {
   id: string;
   nome: string;
   descricao?: string;
+  cor?: string;
   tags?: string[];
   artigoIds: string[];
+  grifoIds?: string[];
+  anotacaoIds?: string[];
+  notasLivres?: NotaCaderno[];
+  incluirTodasMarcacoesDosArtigos?: boolean;
   criadoEm: number;
   atualizadoEm: number;
 }

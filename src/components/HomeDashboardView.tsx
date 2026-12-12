@@ -1,10 +1,10 @@
 import {
   ArrowRight,
+  BookMarked,
   BookOpen,
   CalendarDays,
   CheckCircle2,
   Flame,
-  FolderOpen,
   Sparkles,
   Target,
   Upload,
@@ -12,11 +12,13 @@ import {
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BookLoader } from '@/src/components/BookLoader';
+import { CarregandoPagina } from '@/src/components/BookLoader';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { db, obterDataHojeISO } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { RegistroDiarioEstudo } from '@/src/types/domain';
+import { obterCorCadernoSegura } from '@/src/utils/cadernoHelpers';
+import { obterClasseContainerPagina } from '@/src/utils/layoutClasses';
 import {
   calcularSequenciaDias,
   formatarDataHoraBR,
@@ -35,6 +37,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   const {
     configuracao,
     abrirArtigoNoLeitor,
+    abrirCaderno,
     navegarPara,
     carregarAmostraDemonstracao,
     concluirTutorial,
@@ -274,15 +277,11 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     cfgLive === undefined;
 
   if (carregandoPainel) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <BookLoader size="md" mostrarTexto texto="Carregando painel e progresso…" />
-      </div>
-    );
+    return <CarregandoPagina texto="Carregando painel e progresso…" />;
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
+    <div className={obterClasseContainerPagina('space-y-6')}>
       {/* Quadro de Boas-vindas + Frequência de Estudos estilo GitHub */}
       <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-6">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_303px] lg:grid-cols-[minmax(0,1fr)_331px] md:items-center">
@@ -679,33 +678,61 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
 
         <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden flex flex-col">
           <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Coleções personalizadas
-            </h2>
-            <FolderOpen className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+            <div className="flex items-center gap-2">
+              <BookMarked className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Cadernos específicos
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => navegarPara('cadernos')}
+              className="text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Ver todos
+            </button>
           </div>
 
           <div className="flex-1 divide-y divide-[var(--border-hairline)]">
             {colecoes.length === 0 ? (
-              <div className="px-5 py-10 text-center text-sm text-[var(--text-muted)]">
-                Crie coleções como “Artigos mais cobrados” diretamente no leitor ou na Biblioteca.
+              <div className="px-5 py-10 text-center space-y-2">
+                <p className="text-sm text-[var(--text-muted)]">
+                  Crie cadernos por disciplina para isolar artigos, grifos e anotações.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navegarPara('cadernos')}
+                  className="text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                >
+                  Criar primeiro caderno →
+                </button>
               </div>
             ) : (
-              colecoes.map((col) => (
-                <button
-                  key={col.id}
-                  type="button"
-                  onClick={() => navegarPara('biblioteca')}
-                  className="flex w-full items-center justify-between px-5 py-3 text-left hover:bg-[var(--bg-subtle)] cursor-pointer"
-                >
-                  <span className="truncate text-sm font-medium text-[var(--text-primary)]">
-                    {col.nome}
-                  </span>
-                  <span className="text-xs font-mono-tabular text-[var(--text-muted)]">
-                    {col.artigoIds.length} art.
-                  </span>
-                </button>
-              ))
+              colecoes.map((col) => {
+                const totalNotas =
+                  (col.anotacaoIds?.length || 0) + (col.notasLivres?.length || 0);
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => abrirCaderno(col.id)}
+                    className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="h-2.5 w-2.5 rounded-xs shrink-0"
+                        style={{ backgroundColor: obterCorCadernoSegura(col.cor) }}
+                      />
+                      <span className="truncate text-sm font-medium text-[var(--text-primary)]">
+                        {col.nome}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs font-mono-tabular text-[var(--text-muted)]">
+                      {col.artigoIds.length} art. · {totalNotas} nota(s)
+                    </span>
+                  </button>
+                );
+              })
             )}
           </div>
         </section>

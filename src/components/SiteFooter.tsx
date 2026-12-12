@@ -1,13 +1,12 @@
 import React from 'react';
+import {
+  GITHUB_URL,
+  INSTAGRAM_HANDLE,
+  INSTAGRAM_URL,
+  SITE_LABEL,
+  SITE_URL,
+} from '@/src/config/siteBrand';
 import { sanitizarUrlSegura } from '@/src/utils/security';
-
-/**
- * Links do rodapé — edite aqui quando quiser alterar ou adicionar URLs.
- */
-const SITE_URL = 'https://estudandoleiseca.com.br';
-const SITE_LABEL = 'estudandoleiseca.com.br';
-const GITHUB_URL = 'https://github.com/andreyboas/leiseca';
-const INSTAGRAM_URL = ''; // Adicione aqui o link do Instagram do Estudando Lei Seca (ex.: 'https://instagram.com/estudandoleiseca')
 
 function GitHubIcon() {
   return (
@@ -47,11 +46,11 @@ export const SiteFooter: React.FC = () => {
 
   return (
     <footer className="print-hidden border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/80">
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-10 xl:px-14 2xl:px-16">
         {/* Lado esquerdo: nome e link do site */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <span className="font-semibold text-[var(--text-primary)]">
-            Lei Seca - Estudo de Legislação
+            Estudo de Lei Seca
           </span>
           <span className="hidden sm:inline text-[var(--text-muted)]" aria-hidden="true">
             ·
@@ -92,11 +91,11 @@ export const SiteFooter: React.FC = () => {
               className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
             >
               <InstagramIcon />
-              <span>Instagram</span>
+              <span>{INSTAGRAM_HANDLE}</span>
             </a>
           ) : (
             <span
-              title="Link do Instagram do Estudando Lei Seca ainda não configurado"
+              title="Link do Instagram do Estudo de Lei Seca ainda não configurado"
               className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]"
             >
               <InstagramIcon />

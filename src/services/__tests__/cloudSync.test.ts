@@ -245,13 +245,34 @@ describe('cloudSync — sanitização e conformidade com blueprint/regras', () =
     const col: Colecao = {
       id: 'col_1',
       nome: 'Revisão Final',
+      cor: '#9f1239',
       tags: ['Prova', 'STF', 'Prova', 'Penal', 'Civil', 'Admin', 'Extra'],
       artigoIds: ['art_1', 'invalid$id'],
+      grifoIds: ['grf_1', 'invalid$grf'],
+      anotacaoIds: ['not_1', 'invalid$not'],
+      incluirTodasMarcacoesDosArtigos: false,
+      notasLivres: [
+        {
+          id: 'nl_1',
+          titulo: 'Resumo',
+          conteudoHtml: '<p>Regra</p><script>alert(1)</script>',
+          conteudoTexto: 'Regra',
+          criadoEm: 1000,
+          atualizadoEm: 2000,
+        },
+      ],
       criadoEm: 1000,
       atualizadoEm: 1000,
     };
     const colDoc = prepararColecaoNuvem(col, uid);
+    expect(colDoc?.cor).toBe('#9f1239');
     expect(colDoc?.artigoIds).toEqual(['art_1']);
+    expect(colDoc?.grifoIds).toEqual(['grf_1']);
+    expect(colDoc?.anotacaoIds).toEqual(['not_1']);
+    expect(colDoc?.incluirTodasMarcacoesDosArtigos).toBe(false);
+    expect((colDoc?.notasLivres as Array<Record<string, unknown>>)?.[0]?.conteudoHtml).toBe(
+      '<p>Regra</p>'
+    );
     expect(colDoc?.tags).toEqual(['Prova', 'STF', 'Penal', 'Civil', 'Admin']);
 
     const prog: Progresso = {
