@@ -548,7 +548,8 @@ export const useLeiSecaStore = create<LeiSecaState>((set, get) => ({
     });
   },
 
-  navegarPara: (pagina) => set({ pagina }),
+  navegarPara: (pagina) =>
+    set(pagina === 'cadernos' ? { pagina, cadernoAtivoId: null } : { pagina }),
   definirAbaConfiguracoes: (abaConfiguracoes) => set({ abaConfiguracoes }),
   abrirCaderno: (cadernoId) => set({ cadernoAtivoId: cadernoId, pagina: 'cadernos' }),
   definirCadernoAtivo: (cadernoId) => set({ cadernoAtivoId: cadernoId }),

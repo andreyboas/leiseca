@@ -395,7 +395,6 @@ export const NotebooksView: React.FC = () => {
   const [buscaCaderno, setBuscaCaderno] = useState('');
   const [filtroTag, setFiltroTag] = useState('todas');
   const [abaAtiva, setAbaAtiva] = useState<AbaCaderno>('completo');
-  const [mobileMostrandoDetalhe, setMobileMostrandoDetalhe] = useState(false);
 
   // Modal Criar Caderno
   const [modalNovoAberto, setModalNovoAberto] = useState(false);
@@ -450,11 +449,11 @@ export const NotebooksView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (colecoes.length === 0) return;
-    if (!cadernoAtivoId || !colecoes.some((c) => c.id === cadernoAtivoId)) {
-      definirCadernoAtivo(colecoes[0].id);
+    if (carregando || !cadernoAtivoId) return;
+    if (!colecoes.some((c) => c.id === cadernoAtivoId)) {
+      definirCadernoAtivo(null);
     }
-  }, [colecoes, cadernoAtivoId, definirCadernoAtivo]);
+  }, [carregando, colecoes, cadernoAtivoId, definirCadernoAtivo]);
 
   const cadernosFiltrados = useMemo(() => {
     const termo = buscaCaderno.trim().toLowerCase();
@@ -480,7 +479,7 @@ export const NotebooksView: React.FC = () => {
   }, [colecoes, filtroTag, buscaCaderno]);
 
   const cadernoAtivo = useMemo(
-    () => colecoes.find((c) => c.id === cadernoAtivoId) || colecoes[0] || null,
+    () => (cadernoAtivoId ? colecoes.find((c) => c.id === cadernoAtivoId) || null : null),
     [colecoes, cadernoAtivoId]
   );
 
@@ -826,7 +825,6 @@ export const NotebooksView: React.FC = () => {
     setNovaCor(COR_CADERNO_PADRAO);
     setNovoModoTodos(true);
     definirCadernoAtivo(criado.id);
-    setMobileMostrandoDetalhe(true);
   };
 
   if (carregando) {
@@ -840,180 +838,188 @@ export const NotebooksView: React.FC = () => {
 
   return (
     <div className={obterClasseContainerPagina('space-y-5')}>
-      {/* Cabeçalho da Página */}
-      <div className="print-hidden flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Cadernos Específicos
-          </h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Crie cadernos individuais por disciplina ou tema, isole artigos, grifos e anotações de vários códigos e exporte sob medida.
-          </p>
-        </div>
+      {!cadernoAtivo || !conteudoResolvido ? (
+        <>
+          {/* Cabeçalho da Lista de Cadernos */}
+          <div className="print-hidden flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+                Cadernos Específicos
+              </h1>
+              <p className="mt-1 text-sm text-[var(--text-muted)]">
+                Crie cadernos individuais por disciplina ou tema e abra um caderno para editar artigos, grifos, anotações e exportar.
+              </p>
+            </div>
 
-        <button
-          type="button"
-          onClick={() => setModalNovoAberto(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3.5 py-2 text-xs font-medium text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          Novo caderno
-        </button>
-      </div>
-
-      {colecoes.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-14 text-center space-y-3">
-          <BookMarked className="mx-auto h-10 w-10 text-[var(--accent-primary)]" aria-hidden="true" />
-          <div className="space-y-1 max-w-md mx-auto">
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Monte seu primeiro caderno por disciplina
-            </h2>
-            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              Separe mentalmente cada matéria (ex.: “Direito Penal — Parte Geral”, “Constitucional — Controle”). Reúna artigos de leis diferentes, faça resumos próprios, destaque trechos e exporte ou imprima o caderno pronto.
-            </p>
-          </div>
-          <div className="pt-2">
             <button
               type="button"
               onClick={() => setModalNovoAberto(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3.5 py-2 text-xs font-medium text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Criar primeiro caderno
+              Novo caderno
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
-          {/* Coluna Esquerda: Lista de Cadernos */}
-          <aside
-            className={`print-hidden lg:col-span-4 space-y-3 ${
-              mobileMostrandoDetalhe ? 'hidden lg:block' : 'block'
-            }`}
-          >
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 space-y-2.5">
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={buscaCaderno}
-                  onChange={(e) => setBuscaCaderno(e.target.value)}
-                  placeholder="Buscar caderno ou anotação…"
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-                />
-              </div>
 
-              {tagsUsuario.length > 0 && (
-                <select
-                  value={filtroTag}
-                  onChange={(e) => setFiltroTag(e.target.value)}
-                  aria-label="Filtrar cadernos por tag"
-                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
-                >
-                  <option value="todas">Todas as tags</option>
-                  {tagsUsuario.map((t) => (
-                    <option key={t.id} value={t.nome}>
-                      #{t.nome}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
-              {cadernosFiltrados.length === 0 ? (
-                <p className="p-6 text-center text-xs text-[var(--text-muted)]">
-                  Nenhum caderno corresponde à busca.
+          {colecoes.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-14 text-center space-y-3">
+              <BookMarked className="mx-auto h-10 w-10 text-[var(--accent-primary)]" aria-hidden="true" />
+              <div className="space-y-1 max-w-md mx-auto">
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Monte seu primeiro caderno por disciplina
+                </h2>
+                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                  Separe mentalmente cada matéria (ex.: “Direito Penal — Parte Geral”, “Constitucional — Controle”). Reúna artigos de leis diferentes, faça resumos próprios, destaque trechos e exporte ou imprima o caderno pronto.
                 </p>
-              ) : (
-                cadernosFiltrados.map((col) => {
-                  const ativo = cadernoAtivo?.id === col.id;
-                  const corCad = obterCorCadernoSegura(col.cor);
-                  const qtdArt = col.artigoIds.length;
-                  const qtdNotas = (col.notasLivres || []).length;
-                  const qtdPins = (col.grifoIds || []).length + (col.anotacaoIds || []).length;
-                  const isolado = col.incluirTodasMarcacoesDosArtigos === false;
-
-                  return (
-                    <button
-                      key={col.id}
-                      type="button"
-                      onClick={() => {
-                        definirCadernoAtivo(col.id);
-                        setMobileMostrandoDetalhe(true);
-                      }}
-                      className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors cursor-pointer ${
-                        ativo
-                          ? 'bg-[var(--bg-subtle)]'
-                          : 'hover:bg-[var(--bg-canvas)]'
-                      }`}
-                    >
-                      <span
-                        className="mt-1 h-3 w-3 shrink-0 rounded-xs"
-                        style={{ backgroundColor: corCad }}
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                            {col.nome}
-                          </span>
-                          {isolado && (
-                            <Shield
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]"
-                              aria-label="Modo isolado ativo"
-                            />
-                          )}
-                        </div>
-                        {col.descricao && (
-                          <p className="line-clamp-1 text-xs text-[var(--text-muted)]">
-                            {col.descricao}
-                          </p>
-                        )}
-                        <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                          {qtdArt} {qtdArt === 1 ? 'artigo' : 'artigos'}
-                          {' · '}
-                          {qtdNotas} {qtdNotas === 1 ? 'nota própria' : 'notas próprias'}
-                          {qtdPins > 0 ? ` · ${qtdPins} vínculo(s)` : ''}
-                        </p>
-                        {col.tags && col.tags.length > 0 && (
-                          <p className="truncate text-[11px] text-[var(--text-secondary)]">
-                            {col.tags.map((t) => `#${t}`).join(' · ')}
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })
-              )}
+              </div>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalNovoAberto(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Criar primeiro caderno
+                </button>
+              </div>
             </div>
-          </aside>
-
-          {/* Coluna Direita: Espaço de Trabalho do Caderno Ativo */}
-          <section
-            className={`lg:col-span-8 space-y-4 min-w-0 ${
-              mobileMostrandoDetalhe ? 'block' : 'hidden lg:block'
-            }`}
-          >
-            {cadernoAtivo && conteudoResolvido && (
-              <>
-                {/* Barra de Retorno no Mobile */}
-                <div className="print-hidden lg:hidden">
-                  <button
-                    type="button"
-                    onClick={() => setMobileMostrandoDetalhe(false)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                    Todos os cadernos ({colecoes.length})
-                  </button>
+          ) : (
+            <div className="space-y-4">
+              {/* Busca e Filtro */}
+              <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={buscaCaderno}
+                    onChange={(e) => setBuscaCaderno(e.target.value)}
+                    placeholder="Buscar caderno ou anotação…"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                  />
                 </div>
 
-                {/* Cabeçalho do Caderno */}
-                <div className="print-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
+                {tagsUsuario.length > 0 && (
+                  <select
+                    value={filtroTag}
+                    onChange={(e) => setFiltroTag(e.target.value)}
+                    aria-label="Filtrar cadernos por tag"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--text-primary)] sm:w-52"
+                  >
+                    <option value="todas">Todas as tags</option>
+                    {tagsUsuario.map((t) => (
+                      <option key={t.id} value={t.nome}>
+                        #{t.nome}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {/* Grade de Cadernos */}
+              {cadernosFiltrados.length === 0 ? (
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Nenhum caderno corresponde à busca.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {cadernosFiltrados.map((col) => {
+                    const corCad = obterCorCadernoSegura(col.cor);
+                    const qtdArt = col.artigoIds.length;
+                    const qtdNotas = (col.notasLivres || []).length;
+                    const qtdPins = (col.grifoIds || []).length + (col.anotacaoIds || []).length;
+                    const isolado = col.incluirTodasMarcacoesDosArtigos === false;
+
+                    return (
+                      <button
+                        key={col.id}
+                        type="button"
+                        onClick={() => definirCadernoAtivo(col.id)}
+                        className="group flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-left transition-colors hover:border-[var(--accent-primary)]/40 hover:bg-[var(--bg-canvas)] cursor-pointer"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <span
+                                className="mt-1.5 h-3 w-3 shrink-0 rounded-xs"
+                                style={{ backgroundColor: corCad }}
+                                aria-hidden="true"
+                              />
+                              <h2 className="text-base font-semibold leading-snug text-[var(--text-primary)] line-clamp-2">
+                                {col.nome}
+                              </h2>
+                            </div>
+                            {isolado && (
+                              <Shield
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]"
+                                aria-label="Modo isolado ativo"
+                              />
+                            )}
+                          </div>
+
+                          {col.descricao && (
+                            <p className="line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
+                              {col.descricao}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-2 border-t border-[var(--border-hairline)] pt-2.5">
+                          {col.tags && col.tags.length > 0 && (
+                            <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                              {col.tags.map((t) => `#${t}`).join(' · ')}
+                            </p>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                              {qtdArt} {qtdArt === 1 ? 'artigo' : 'artigos'}
+                              {' · '}
+                              {qtdNotas} {qtdNotas === 1 ? 'nota' : 'notas'}
+                              {qtdPins > 0 ? ` · ${qtdPins} vínculo(s)` : ''}
+                            </p>
+                            <span className="text-[11px] font-medium text-[var(--accent-primary)] opacity-80 group-hover:opacity-100 whitespace-nowrap">
+                              Abrir →
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <section className="space-y-4 min-w-0">
+          {/* Barra Superior do Caderno Aberto */}
+          <div className="print-hidden flex flex-wrap items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => definirCadernoAtivo(null)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Todos os cadernos ({colecoes.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setModalNovoAberto(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Novo caderno
+            </button>
+          </div>
+
+          {/* Cabeçalho do Caderno */}
+          <div className="print-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
                   {editandoMeta ? (
                     <form
                       onSubmit={async (e) => {
@@ -1159,7 +1165,6 @@ export const NotebooksView: React.FC = () => {
                               onClick={async () => {
                                 await excluirColecao(cadernoAtivo.id);
                                 setConfirmandoExcluirId(null);
-                                setMobileMostrandoDetalhe(false);
                               }}
                               className="text-xs font-semibold text-red-700 dark:text-red-300 hover:underline cursor-pointer whitespace-nowrap"
                             >
@@ -2139,10 +2144,7 @@ export const NotebooksView: React.FC = () => {
                     </div>
                   )}
                 </div>
-              </>
-            )}
-          </section>
-        </div>
+        </section>
       )}
 
       {/* Barra Flutuante ao Selecionar Texto em Artigo no Caderno */}
