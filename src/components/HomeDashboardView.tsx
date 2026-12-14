@@ -14,6 +14,7 @@ import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CarregandoPagina } from '@/src/components/BookLoader';
 import { useAuth } from '@/src/contexts/AuthContext';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db, obterDataHojeISO } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type { RegistroDiarioEstudo } from '@/src/types/domain';
@@ -275,6 +276,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
     progressosRaw === undefined ||
     ultimosArtigosRaw === undefined ||
     cfgLive === undefined;
+
+  useNotificarConteudoPronto(carregandoPainel);
 
   if (carregandoPainel) {
     return <CarregandoPagina texto="Carregando painel e progresso…" />;

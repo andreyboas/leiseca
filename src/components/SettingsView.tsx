@@ -16,6 +16,7 @@ import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { SenadoFederalSettingsPanel } from '@/src/components/SenadoFederalSettingsPanel';
 import { useAuth } from '@/src/contexts/AuthContext';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db } from '@/src/db/database';
 import { executarSemHooksNuvem } from '@/src/services/cloudSync';
 import { type AbaConfiguracoes, useLeiSecaStore } from '@/src/store/useLeiSecaStore';
@@ -122,6 +123,8 @@ export const SettingsView: React.FC = () => {
   const mapasParaTags = useLiveQuery(() => db.mapasMentais.toArray(), []) ?? [];
   const anotacoesParaTags = useLiveQuery(() => db.anotacoes.toArray(), []) ?? [];
   const colecoesParaTags = useLiveQuery(() => db.colecoes.toArray(), []) ?? [];
+
+  useNotificarConteudoPronto(false);
 
   const limiteTagsAtingido = tagsUsuario.length >= MAX_TAGS_USUARIO;
 

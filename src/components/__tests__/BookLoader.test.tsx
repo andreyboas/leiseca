@@ -30,4 +30,21 @@ describe('BookLoader', () => {
     expect(html).toContain('justify-center');
     expect(html).toContain('Carregando painel…');
   });
+
+  it('CarregandoPagina não reinicia animação secundária enquanto o splash inicial está ativo', async () => {
+    const { InitialLoadProvider } = await import('@/src/contexts/InitialLoadContext');
+    const duranteSplash = renderToStaticMarkup(
+      <InitialLoadProvider splashAtivo={true} notificarConteudoPronto={() => {}}>
+        <CarregandoPagina texto="Carregando painel…" />
+      </InitialLoadProvider>
+    );
+    expect(duranteSplash).toBe('');
+
+    const aposSplash = renderToStaticMarkup(
+      <InitialLoadProvider splashAtivo={false} notificarConteudoPronto={() => {}}>
+        <CarregandoPagina texto="Carregando painel…" />
+      </InitialLoadProvider>
+    );
+    expect(aposSplash).toContain('Carregando painel…');
+  });
 });

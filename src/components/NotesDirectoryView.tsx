@@ -11,6 +11,7 @@ import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CarregandoPagina } from '@/src/components/BookLoader';
 import { SafeHtmlContent } from '@/src/components/SafeHtmlContent';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import { obterCorCadernoSegura } from '@/src/utils/cadernoHelpers';
@@ -91,6 +92,8 @@ export const NotesDirectoryView: React.FC = () => {
     anotacoesRaw === undefined ||
     tagsRaw === undefined ||
     colecoesRaw === undefined;
+
+  useNotificarConteudoPronto(carregandoAnotacoes);
 
   if (carregandoAnotacoes) {
     return <CarregandoPagina texto="Carregando anotações e marcadores…" />;

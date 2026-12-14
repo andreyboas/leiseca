@@ -24,6 +24,35 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var tema = window.localStorage.getItem('leiseca_tema_local');
+          var root = document.documentElement;
+          root.classList.remove('dark', 'sepia');
+          if (tema === 'escuro') root.classList.add('dark');
+          else if (tema === 'sepia') root.classList.add('sepia');
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background-color: #f8fafc;
+        color: #0f172a;
+      }
+      html.dark,
+      html.dark body {
+        background-color: #0b1120;
+        color: #f1f5f9;
+      }
+      html.sepia,
+      html.sepia body {
+        background-color: #f4efe6;
+        color: #2d2418;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

@@ -2,6 +2,7 @@ import { ArrowUpRight, CalendarClock, Check, RotateCcw } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CarregandoPagina } from '@/src/components/BookLoader';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import { obterClasseContainerPagina } from '@/src/utils/layoutClasses';
@@ -56,6 +57,8 @@ export const SpacedReviewView: React.FC = () => {
 
   const carregandoRevisao =
     progressosRaw === undefined || codigosRaw === undefined || artigosRaw === undefined;
+
+  useNotificarConteudoPronto(carregandoRevisao);
 
   if (carregandoRevisao) {
     return <CarregandoPagina texto="Carregando fila de revisão…" />;

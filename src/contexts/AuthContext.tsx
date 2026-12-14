@@ -52,15 +52,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const authSeqRef = useRef(0);
   const saindoRef = useRef(false);
+  const ultimoUidSincronizadoRef = useRef<string | null>(null);
   const syncEmAndamentoRef = useRef<{ uid: string; promise: Promise<void> } | null>(null);
 
   const sincronizarSeVerificado = useCallback(async (u: User | null) => {
     if (!u || !u.emailVerified || saindoRef.current) {
       if (!saindoRef.current) {
+        ultimoUidSincronizadoRef.current = null;
         setPerfil(null);
         setSincronizandoConta(false);
         await desconectarSincronizacaoConta({ limparDadosLocais: false });
       }
+      return;
+    }
+
+    if (ultimoUidSincronizadoRef.current === u.uid) {
+      setSincronizandoConta(false);
       return;
     }
 
@@ -90,6 +97,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }
             : undefined
         );
+        if (!saindoRef.current && auth.currentUser?.uid === u.uid) {
+          ultimoUidSincronizadoRef.current = u.uid;
+        }
       } catch (err) {
         console.warn('Falha ao sincronizar conta no Firestore:', err);
       } finally {
@@ -118,16 +128,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const verificado = Boolean(usuario?.emailVerified);
-      if (usuario && verificado) {
+      const jaSincronizado =
+        Boolean(usuario) &&
+        verificado &&
+        ultimoUidSincronizadoRef.current === usuario?.uid;
+
+      if (usuario && verificado && !jaSincronizado) {
         setSincronizandoConta(true);
       }
       setUser(usuario);
       setEmailVerificado(verificado);
 
       if (usuario && verificado) {
-        await sincronizarSeVerificado(usuario);
+        if (!jaSincronizado) {
+          await sincronizarSeVerificado(usuario);
+        }
       } else {
         if (seq !== authSeqRef.current) return;
+        ultimoUidSincronizadoRef.current = null;
         setPerfil(null);
         setSincronizandoConta(false);
         await desconectarSincronizacaoConta({ limparDadosLocais: false });
@@ -232,6 +250,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const sair = useCallback(async () => {
     if (saindoRef.current) return;
     saindoRef.current = true;
+    ultimoUidSincronizadoRef.current = null;
     try {
       await desconectarSincronizacaoConta({ limparDadosLocais: true });
       await signOut(auth);

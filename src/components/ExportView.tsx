@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookLoader, CarregandoPagina } from '@/src/components/BookLoader';
 import { SafeHtmlContent } from '@/src/components/SafeHtmlContent';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db } from '@/src/db/database';
 import {
   type AgrupamentoExportacao,
@@ -149,6 +150,8 @@ export const ExportView: React.FC = () => {
       setExportando(false);
     }
   };
+
+  useNotificarConteudoPronto(codigosRaw === undefined || carregandoPrevia);
 
   if (codigosRaw === undefined) {
     return <CarregandoPagina texto="Carregando documentos para exportação…" />;

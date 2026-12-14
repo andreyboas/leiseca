@@ -338,12 +338,21 @@ interface LeiSecaState {
   refazer: () => Promise<void>;
 }
 
+const CHAVE_UI_TEMA_LOCAL = 'leiseca_tema_local';
+
 export function aplicarTemaNoDocumento(tema: PreferenciasLeitura['tema']) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.classList.remove('dark', 'sepia');
   if (tema === 'escuro') root.classList.add('dark');
   if (tema === 'sepia') root.classList.add('sepia');
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CHAVE_UI_TEMA_LOCAL, tema);
+    } catch {
+      // noop
+    }
+  }
 }
 
 let listenerFonteRegistrado = false;

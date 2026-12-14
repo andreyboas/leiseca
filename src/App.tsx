@@ -16,11 +16,12 @@ import {
   Settings,
   X,
 } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthGateView } from '@/src/components/AuthGateView';
 import { TelaCarregando } from '@/src/components/BookLoader';
 import { BrandLogo } from '@/src/components/BrandLogo';
 import { useAuth } from '@/src/contexts/AuthContext';
+import { InitialLoadProvider } from '@/src/contexts/InitialLoadContext';
 import { caminhoDaPagina, paginaDoCaminho } from '@/src/navigation';
 import { ExportView } from '@/src/components/ExportView';
 import { GlobalSearchModal } from '@/src/components/GlobalSearchModal';
@@ -77,6 +78,76 @@ export default function App() {
   const { user, authReady, emailVerificado, sincronizandoConta, sair } = useAuth();
   const [menuMobileAberto, setMenuMobileAberto] = useState(false);
   const [uploadModalAberto, setUploadModalAberto] = useState(false);
+  const [conteudoPronto, setConteudoPronto] = useState(false);
+  const [splashSaindo, setSplashSaindo] = useState(false);
+  const [splashConcluido, setSplashConcluido] = useState(false);
+  const ultimoUidAutenticadoRef = useRef<string | null>(null);
+
+  const sistemaPronto =
+    authReady &&
+    inicializado &&
+    !(Boolean(user) && emailVerificado && sincronizandoConta);
+
+  const notificarConteudoPronto = useCallback(() => {
+    setConteudoPronto(true);
+  }, []);
+
+  useEffect(() => {
+    if (!user || !emailVerificado) {
+      ultimoUidAutenticadoRef.current = null;
+      return;
+    }
+    if (ultimoUidAutenticadoRef.current !== user.uid) {
+      const jaHaviaFinalizadoSplash = splashConcluido;
+      ultimoUidAutenticadoRef.current = user.uid;
+      if (jaHaviaFinalizadoSplash) {
+        setConteudoPronto(false);
+        setSplashSaindo(false);
+        setSplashConcluido(false);
+      }
+    }
+  }, [user, emailVerificado, splashConcluido]);
+
+  useEffect(() => {
+    if (sistemaPronto && (!user || !emailVerificado)) {
+      setConteudoPronto(true);
+    }
+  }, [sistemaPronto, user, emailVerificado]);
+
+  useEffect(() => {
+    if (!sistemaPronto || conteudoPronto || splashConcluido) return;
+    const timer = window.setTimeout(() => {
+      setConteudoPronto(true);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [sistemaPronto, conteudoPronto, splashConcluido]);
+
+  useEffect(() => {
+    if (!sistemaPronto || !conteudoPronto || splashConcluido) return;
+    let cancelado = false;
+    let raf1 = 0;
+    let raf2 = 0;
+    let timer = 0;
+
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        if (cancelado) return;
+        setSplashSaindo(true);
+        timer = window.setTimeout(() => {
+          if (!cancelado) {
+            setSplashConcluido(true);
+          }
+        }, 220);
+      });
+    });
+
+    return () => {
+      cancelado = true;
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [sistemaPronto, conteudoPronto, splashConcluido]);
 
   const prefs = configuracao.preferencias;
   const recolhida = sidebarPrincipalRecolhida;
@@ -188,29 +259,28 @@ export default function App() {
   };
 
   const itemAtual = ITENS_NAVEGACAO.find((i) => i.id === pagina);
+  const textoSplash =
+    !authReady || !inicializado
+      ? 'Carregando sua biblioteca…'
+      : sincronizandoConta
+      ? 'Sincronizando sua conta e biblioteca…'
+      : 'Preparando seu espaço de estudo…';
 
-  if (!authReady || !inicializado || (Boolean(user) && emailVerificado && sincronizandoConta)) {
-    return (
-      <TelaCarregando
-        texto={
-          sincronizandoConta
-            ? 'Sincronizando sua conta e biblioteca…'
-            : 'Carregando sua biblioteca…'
-        }
-      />
-    );
-  }
-
-  if (!user || !emailVerificado) {
-    return <AuthGateView />;
-  }
-
-  const nomeUsuario = user.displayName || user.email?.split('@')[0] || 'Estudante';
+  const nomeUsuario = user?.displayName || user?.email?.split('@')[0] || 'Estudante';
   const inicialUsuario = nomeUsuario.trim().charAt(0).toUpperCase() || 'E';
-  const avatarUrlSeguro = sanitizarUrlSegura(user.photoURL);
+  const avatarUrlSeguro = sanitizarUrlSegura(user?.photoURL);
 
   return (
-    <div className="app-shell-height flex w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <InitialLoadProvider
+      splashAtivo={!splashConcluido}
+      notificarConteudoPronto={notificarConteudoPronto}
+    >
+      {!sistemaPronto ? (
+        <div className="app-shell-height w-full bg-[var(--bg-canvas)]" />
+      ) : !user || !emailVerificado ? (
+        <AuthGateView />
+      ) : (
+        <div className="app-shell-height flex w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Sidebar Desktop retrátil e redimensionável */}
       {!modoFocoTotal && (
         <aside
@@ -574,6 +644,18 @@ export default function App() {
           </div>
         </div>
       )}
-    </div>
+        </div>
+      )}
+      {!splashConcluido && (
+        <TelaCarregando
+          key="app-boot-loader"
+          ariaHidden={splashSaindo}
+          texto={textoSplash}
+          className={`fixed inset-0 z-[80] transition-opacity duration-200 ease-out ${
+            splashSaindo ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        />
+      )}
+    </InitialLoadProvider>
   );
 }

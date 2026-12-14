@@ -30,6 +30,7 @@ import { ArticleBlockRenderer } from '@/src/components/ArticleBlockRenderer';
 import { BookLoader, CarregandoPagina } from '@/src/components/BookLoader';
 import { RichNoteEditor } from '@/src/components/RichNoteEditor';
 import { SafeHtmlContent } from '@/src/components/SafeHtmlContent';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db } from '@/src/db/database';
 import {
   type AgrupamentoExportacao,
@@ -825,6 +826,8 @@ export const NotebooksView: React.FC = () => {
     setNovoModoTodos(true);
     definirCadernoAtivo(criado.id);
   };
+
+  useNotificarConteudoPronto(carregando);
 
   if (carregando) {
     return <CarregandoPagina texto="Carregando cadernos específicos…" />;

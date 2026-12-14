@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CarregandoPagina } from '@/src/components/BookLoader';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db } from '@/src/db/database';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
 import type {
@@ -822,6 +823,12 @@ export const MindMapsView: React.FC = () => {
       );
     }
   };
+
+  const carregandoMapas =
+    !mapaEdicao &&
+    (mapasRaw === undefined || codigosRaw === undefined || tagsRaw === undefined);
+
+  useNotificarConteudoPronto(carregandoMapas);
 
   // =========================================================================
   // MODO 1: GALERIA DE MAPAS MENTAIS

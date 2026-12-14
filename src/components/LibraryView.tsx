@@ -26,6 +26,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CarregandoPagina } from '@/src/components/BookLoader';
 import { BrandLogo } from '@/src/components/BrandLogo';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db } from '@/src/db/database';
 import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
@@ -963,6 +964,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     colecoesRaw === undefined ||
     artigosRaw === undefined ||
     tagsRaw === undefined;
+
+  useNotificarConteudoPronto(carregandoBiblioteca);
 
   if (carregandoBiblioteca) {
     return <CarregandoPagina texto="Carregando biblioteca e pastas…" />;

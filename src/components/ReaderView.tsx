@@ -34,6 +34,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookLoader, CarregandoPagina } from '@/src/components/BookLoader';
+import { useNotificarConteudoPronto } from '@/src/contexts/InitialLoadContext';
 import { db } from '@/src/db/database';
 import { formatarHierarquiaResumo, obterNiveisHierarquia } from '@/src/parser/legalParser';
 import {
@@ -990,6 +991,13 @@ export const ReaderView: React.FC = () => {
 
     return visiveis;
   }, [buscaArvore, pastas, codigos, codigoAtivo?.id, gruposArvore.length, mapaPastas]);
+
+  const carregandoLeitor =
+    codigosRaw === undefined ||
+    pastasRaw === undefined ||
+    (Boolean(codigoAtivo) && !artigosProntos);
+
+  useNotificarConteudoPronto(carregandoLeitor);
 
   if (codigosRaw === undefined || pastasRaw === undefined) {
     return <CarregandoPagina texto="Carregando leitor e documentos…" />;

@@ -8,49 +8,51 @@
  * - Acessível: anuncia "Carregando…" para leitores de tela.
  */
 
+import { useEstaNoSplashInicial } from '@/src/contexts/InitialLoadContext';
+
 const CSS = `
 .lsl-svg{display:block;width:100%;height:100%;overflow:visible}
 .lsl-livro,.lsl-sombra{transform-box:fill-box;transform-origin:50% 100%}
 .lsl-sombra{transform-origin:50% 50%}
-.lsl-1{animation:lsl-roxo 4.8s linear infinite}
-.lsl-2{animation:lsl-vermelho 4.8s linear infinite}
-.lsl-3{animation:lsl-verde 4.8s linear infinite}
-.lsl-sombra{animation:lsl-sombra 4.8s linear infinite}
+.lsl-1{animation:lsl-roxo 4.8s linear -0.24s infinite}
+.lsl-2{animation:lsl-vermelho 4.8s linear -0.24s infinite}
+.lsl-3{animation:lsl-verde 4.8s linear -0.24s infinite}
+.lsl-sombra{animation:lsl-sombra 4.8s linear -0.24s infinite}
 
 /* Cada livro desce de forma suave e desacelera ao pousar na pilha.
-   0% e 100% são idênticos (invisíveis e recolhidos), evitando salto ou tela branca no reinício. */
+   Com -0.24s de fase inicial, o primeiro livro já aparece em movimento no quadro inicial. */
 @keyframes lsl-roxo{
-  0%{transform:translateY(-56px);opacity:0;animation-timing-function:cubic-bezier(.22,1,.36,1)}
-  8%{opacity:1}
-  24%{transform:translateY(0);opacity:1}
-  80%{transform:translateY(0);opacity:1;animation-timing-function:ease-in-out}
-  92%{transform:translateY(6px);opacity:0}
-  100%{transform:translateY(-56px);opacity:0}
-}
-@keyframes lsl-vermelho{
-  0%,16%{transform:translateY(-56px);opacity:0;animation-timing-function:cubic-bezier(.22,1,.36,1)}
-  24%{opacity:1}
-  40%{transform:translateY(0);opacity:1}
+  0%{transform:translateY(-48px);opacity:0;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+  3%{opacity:1}
+  22%{transform:translateY(0);opacity:1}
   82%{transform:translateY(0);opacity:1;animation-timing-function:ease-in-out}
   94%{transform:translateY(6px);opacity:0}
-  100%{transform:translateY(-56px);opacity:0}
+  100%{transform:translateY(-48px);opacity:0}
+}
+@keyframes lsl-vermelho{
+  0%,14%{transform:translateY(-48px);opacity:0;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+  18%{opacity:1}
+  36%{transform:translateY(0);opacity:1}
+  84%{transform:translateY(0);opacity:1;animation-timing-function:ease-in-out}
+  95%{transform:translateY(6px);opacity:0}
+  100%{transform:translateY(-48px);opacity:0}
 }
 @keyframes lsl-verde{
-  0%,32%{transform:translateY(-56px);opacity:0;animation-timing-function:cubic-bezier(.22,1,.36,1)}
-  40%{opacity:1}
-  56%{transform:translateY(0);opacity:1}
-  84%{transform:translateY(0);opacity:1;animation-timing-function:ease-in-out}
-  96%{transform:translateY(6px);opacity:0}
-  100%{transform:translateY(-56px);opacity:0}
+  0%,28%{transform:translateY(-48px);opacity:0;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+  32%{opacity:1}
+  50%{transform:translateY(0);opacity:1}
+  86%{transform:translateY(0);opacity:1;animation-timing-function:ease-in-out}
+  97%{transform:translateY(6px);opacity:0}
+  100%{transform:translateY(-48px);opacity:0}
 }
 @keyframes lsl-sombra{
-  0%{transform:scaleX(.55);opacity:.08;animation-timing-function:ease-out}
-  24%{transform:scaleX(.76);opacity:.2;animation-timing-function:ease-out}
-  40%{transform:scaleX(.88);opacity:.25;animation-timing-function:ease-out}
-  56%{transform:scaleX(.98);opacity:.3}
-  82%{transform:scaleX(.98);opacity:.3;animation-timing-function:ease-in-out}
-  96%{transform:scaleX(.62);opacity:.08}
-  100%{transform:scaleX(.55);opacity:.08}
+  0%{transform:scaleX(.58);opacity:.1;animation-timing-function:ease-out}
+  22%{transform:scaleX(.76);opacity:.2;animation-timing-function:ease-out}
+  36%{transform:scaleX(.88);opacity:.25;animation-timing-function:ease-out}
+  50%{transform:scaleX(.98);opacity:.3}
+  84%{transform:scaleX(.98);opacity:.3;animation-timing-function:ease-in-out}
+  97%{transform:scaleX(.62);opacity:.1}
+  100%{transform:scaleX(.58);opacity:.1}
 }
 
 /* Quem pediu menos movimento vê a pilha parada, com um brilho suave de "carregando". */
@@ -145,9 +147,20 @@ export function BookLoader({
 }
 
 /** Tela cheia centralizada, discreta e compacta, para quando o site inteiro está carregando. */
-export function TelaCarregando({ texto = 'Carregando sua biblioteca…' }: { texto?: string }) {
+export function TelaCarregando({
+  texto = 'Carregando sua biblioteca…',
+  className = '',
+  ariaHidden = false,
+}: {
+  texto?: string;
+  className?: string;
+  ariaHidden?: boolean;
+}) {
   return (
-    <div className="app-shell-height flex w-full items-center justify-center bg-[var(--bg-canvas)] px-4">
+    <div
+      aria-hidden={ariaHidden || undefined}
+      className={`app-shell-height flex w-full items-center justify-center bg-[var(--bg-canvas)] px-4 ${className}`}
+    >
       <BookLoader size="md" texto={texto} mostrarTexto />
     </div>
   );
@@ -155,6 +168,10 @@ export function TelaCarregando({ texto = 'Carregando sua biblioteca…' }: { tex
 
 /** Centraliza a animação de carregamento no meio da área útil da página em qualquer tela. */
 export function CarregandoPagina({ texto = 'Carregando…' }: { texto?: string }) {
+  const noSplashInicial = useEstaNoSplashInicial();
+  if (noSplashInicial) {
+    return null;
+  }
   return (
     <div className="flex h-full min-h-[240px] w-full items-center justify-center px-4 py-6">
       <BookLoader size="md" texto={texto} mostrarTexto />
