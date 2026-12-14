@@ -32,6 +32,13 @@
           root.classList.remove('dark', 'sepia');
           if (tema === 'escuro') root.classList.add('dark');
           else if (tema === 'sepia') root.classList.add('sepia');
+          var metaTema = document.querySelector('meta[name="theme-color"]');
+          if (metaTema) {
+            metaTema.setAttribute(
+              'content',
+              tema === 'escuro' ? '#0b1120' : tema === 'sepia' ? '#f4efe6' : '#f8fafc'
+            );
+          }
         } catch (e) {}
       })();
     </script>

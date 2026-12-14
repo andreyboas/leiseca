@@ -82,11 +82,21 @@ export default function App() {
   const [splashSaindo, setSplashSaindo] = useState(false);
   const [splashConcluido, setSplashConcluido] = useState(false);
   const ultimoUidAutenticadoRef = useRef<string | null>(null);
+  const uidUiLiberadoRef = useRef<string | null>(null);
+
+  if (!user || !emailVerificado) {
+    uidUiLiberadoRef.current = null;
+  } else if (authReady && inicializado && !sincronizandoConta) {
+    uidUiLiberadoRef.current = user.uid;
+  }
 
   const sistemaPronto =
     authReady &&
     inicializado &&
-    !(Boolean(user) && emailVerificado && sincronizandoConta);
+    (!user ||
+      !emailVerificado ||
+      !sincronizandoConta ||
+      uidUiLiberadoRef.current === user.uid);
 
   const notificarConteudoPronto = useCallback(() => {
     setConteudoPronto(true);

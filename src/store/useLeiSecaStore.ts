@@ -346,6 +346,13 @@ export function aplicarTemaNoDocumento(tema: PreferenciasLeitura['tema']) {
   root.classList.remove('dark', 'sepia');
   if (tema === 'escuro') root.classList.add('dark');
   if (tema === 'sepia') root.classList.add('sepia');
+  const metaTema = document.querySelector('meta[name="theme-color"]');
+  if (metaTema) {
+    metaTema.setAttribute(
+      'content',
+      tema === 'escuro' ? '#0b1120' : tema === 'sepia' ? '#f4efe6' : '#f8fafc'
+    );
+  }
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(CHAVE_UI_TEMA_LOCAL, tema);
@@ -368,22 +375,33 @@ export function aplicarTamanhoFonteNoDocumento(
 
   if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     const root = document.documentElement;
-    // Remove qualquer sobrescrita fixa para herdar 100% da fonte configurada no aparelho/navegador do usuário
-    root.style.removeProperty('font-size');
+    if (root.style.fontSize && root.style.fontSize !== '16px') {
+      root.style.removeProperty('font-size');
+    }
     const medido = parseFloat(window.getComputedStyle(root).fontSize);
     const baseDispositivo = Number.isFinite(medido) && medido > 0 ? medido : 16;
 
     // Garante legibilidade mínima caso algum ambiente retorne base menor que 16px
     const baseFinal = Math.max(16, baseDispositivo);
-    if (baseDispositivo < 16) {
+    if (baseDispositivo < 16 && root.style.fontSize !== '16px') {
       root.style.fontSize = '16px';
     }
 
     const fatorEscala = baseFinal / 16;
     escalaEfetiva = Math.round(fatorEscala * 100);
-    root.style.setProperty('--app-font-base', `${baseFinal}px`);
-    root.style.setProperty('--app-font-scale', String(fatorEscala));
-    root.style.setProperty('--reader-font-size', `${Math.round(leitor * fatorEscala)}px`);
+    const appBase = `${baseFinal}px`;
+    const appScale = String(fatorEscala);
+    const readerSize = `${Math.round(leitor * fatorEscala)}px`;
+
+    if (root.style.getPropertyValue('--app-font-base') !== appBase) {
+      root.style.setProperty('--app-font-base', appBase);
+    }
+    if (root.style.getPropertyValue('--app-font-scale') !== appScale) {
+      root.style.setProperty('--app-font-scale', appScale);
+    }
+    if (root.style.getPropertyValue('--reader-font-size') !== readerSize) {
+      root.style.setProperty('--reader-font-size', readerSize);
+    }
   }
 
   return { escalaInterface: escalaEfetiva, tamanhoFonteLeitor: leitor };

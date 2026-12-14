@@ -53,68 +53,83 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const authSeqRef = useRef(0);
   const saindoRef = useRef(false);
   const ultimoUidSincronizadoRef = useRef<string | null>(null);
+  const ultimoUidUiLiberadoRef = useRef<string | null>(null);
   const syncEmAndamentoRef = useRef<{ uid: string; promise: Promise<void> } | null>(null);
 
-  const sincronizarSeVerificado = useCallback(async (u: User | null) => {
-    if (!u || !u.emailVerified || saindoRef.current) {
-      if (!saindoRef.current) {
-        ultimoUidSincronizadoRef.current = null;
-        setPerfil(null);
-        setSincronizandoConta(false);
-        await desconectarSincronizacaoConta({ limparDadosLocais: false });
-      }
-      return;
-    }
-
-    if (ultimoUidSincronizadoRef.current === u.uid) {
-      setSincronizandoConta(false);
-      return;
-    }
-
-    if (syncEmAndamentoRef.current?.uid === u.uid) {
-      return syncEmAndamentoRef.current.promise;
-    }
-
-    setSincronizandoConta(true);
-    const promessa = (async () => {
-      try {
-        const p = await sincronizarPerfilUsuario(u);
-        if (saindoRef.current || auth.currentUser?.uid !== u.uid) return;
-        setPerfil(p);
-        await inicializarSincronizacaoConta(u, {
-          remoteRevs: {
-            studyRev: p?.syncStudyRev ?? 0,
-            contentRev: p?.syncContentRev ?? 0,
-          },
-          onHydrated: () => useLeiSecaStore.getState().recarregarDoBanco(),
-        });
-        if (saindoRef.current || auth.currentUser?.uid !== u.uid) return;
-        await useLeiSecaStore.getState().sincronizarPreferenciasUsuario(
-          p
-            ? {
-                escalaFonteInterface: p.escalaFonteInterface,
-                tamanhoFonteLeitor: p.tamanhoFonteLeitor,
-              }
-            : undefined
-        );
-        if (!saindoRef.current && auth.currentUser?.uid === u.uid) {
-          ultimoUidSincronizadoRef.current = u.uid;
+  const sincronizarSeVerificado = useCallback(
+    async (u: User | null, opcoes?: { silencioso?: boolean }) => {
+      if (!u || !u.emailVerified || saindoRef.current) {
+        if (!saindoRef.current) {
+          ultimoUidSincronizadoRef.current = null;
+          ultimoUidUiLiberadoRef.current = null;
+          setPerfil(null);
+          setSincronizandoConta(false);
+          await desconectarSincronizacaoConta({ limparDadosLocais: false });
         }
-      } catch (err) {
-        console.warn('Falha ao sincronizar conta no Firestore:', err);
-      } finally {
-        if (syncEmAndamentoRef.current?.uid === u.uid) {
-          syncEmAndamentoRef.current = null;
-          if (auth.currentUser?.uid === u.uid || !auth.currentUser) {
-            setSincronizandoConta(false);
+        return;
+      }
+
+      if (ultimoUidSincronizadoRef.current === u.uid) {
+        ultimoUidUiLiberadoRef.current = u.uid;
+        setSincronizandoConta(false);
+        return;
+      }
+
+      if (syncEmAndamentoRef.current?.uid === u.uid) {
+        return syncEmAndamentoRef.current.promise;
+      }
+
+      const silencioso =
+        Boolean(opcoes?.silencioso) || ultimoUidUiLiberadoRef.current === u.uid;
+
+      if (!silencioso) {
+        setSincronizandoConta(true);
+      }
+
+      const promessa = (async () => {
+        try {
+          const p = await sincronizarPerfilUsuario(u);
+          if (saindoRef.current || auth.currentUser?.uid !== u.uid) return;
+          setPerfil(p);
+          await inicializarSincronizacaoConta(u, {
+            remoteRevs: {
+              studyRev: p?.syncStudyRev ?? 0,
+              contentRev: p?.syncContentRev ?? 0,
+            },
+            onHydrated: () => useLeiSecaStore.getState().recarregarDoBanco(),
+          });
+          if (saindoRef.current || auth.currentUser?.uid !== u.uid) return;
+          await useLeiSecaStore.getState().sincronizarPreferenciasUsuario(
+            p
+              ? {
+                  escalaFonteInterface: p.escalaFonteInterface,
+                  tamanhoFonteLeitor: p.tamanhoFonteLeitor,
+                }
+              : undefined
+          );
+          if (!saindoRef.current && auth.currentUser?.uid === u.uid) {
+            ultimoUidSincronizadoRef.current = u.uid;
+          }
+        } catch (err) {
+          console.warn('Falha ao sincronizar conta no Firestore:', err);
+        } finally {
+          if (!saindoRef.current && auth.currentUser?.uid === u.uid) {
+            ultimoUidUiLiberadoRef.current = u.uid;
+          }
+          if (syncEmAndamentoRef.current?.uid === u.uid) {
+            syncEmAndamentoRef.current = null;
+            if (auth.currentUser?.uid === u.uid || !auth.currentUser) {
+              setSincronizandoConta(false);
+            }
           }
         }
-      }
-    })();
+      })();
 
-    syncEmAndamentoRef.current = { uid: u.uid, promise: promessa };
-    return promessa;
-  }, []);
+      syncEmAndamentoRef.current = { uid: u.uid, promise: promessa };
+      return promessa;
+    },
+    []
+  );
 
   useEffect(() => {
     let ativo = true;
@@ -132,8 +147,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         Boolean(usuario) &&
         verificado &&
         ultimoUidSincronizadoRef.current === usuario?.uid;
+      const jaLiberouUi =
+        Boolean(usuario) &&
+        verificado &&
+        ultimoUidUiLiberadoRef.current === usuario?.uid;
 
-      if (usuario && verificado && !jaSincronizado) {
+      if (usuario && verificado && !jaSincronizado && !jaLiberouUi) {
         setSincronizandoConta(true);
       }
       setUser(usuario);
@@ -141,11 +160,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (usuario && verificado) {
         if (!jaSincronizado) {
-          await sincronizarSeVerificado(usuario);
+          await sincronizarSeVerificado(usuario, { silencioso: jaLiberouUi });
         }
       } else {
         if (seq !== authSeqRef.current) return;
         ultimoUidSincronizadoRef.current = null;
+        ultimoUidUiLiberadoRef.current = null;
         setPerfil(null);
         setSincronizandoConta(false);
         await desconectarSincronizacaoConta({ limparDadosLocais: false });
@@ -156,9 +176,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
+    const aoVoltarOnline = () => {
+      const atual = auth.currentUser;
+      if (
+        atual &&
+        atual.emailVerified &&
+        !saindoRef.current &&
+        ultimoUidSincronizadoRef.current !== atual.uid
+      ) {
+        void sincronizarSeVerificado(atual, { silencioso: true });
+      }
+    };
+    window.addEventListener('online', aoVoltarOnline);
+
     return () => {
       ativo = false;
       unsub();
+      window.removeEventListener('online', aoVoltarOnline);
     };
   }, [sincronizarSeVerificado]);
 
@@ -251,6 +285,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (saindoRef.current) return;
     saindoRef.current = true;
     ultimoUidSincronizadoRef.current = null;
+    ultimoUidUiLiberadoRef.current = null;
     try {
       await desconectarSincronizacaoConta({ limparDadosLocais: true });
       await signOut(auth);
