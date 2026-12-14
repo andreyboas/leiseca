@@ -3,7 +3,15 @@ import type { Anotacao, Artigo, Codigo, Colecao, CorConfig, Grifo } from '@/src/
 import { prepararDadosExportacaoCaderno } from '@/src/utils/cadernoHelpers';
 
 const registrosPdf = {
-  chamadasText: [] as Array<{ pagina: number; texto: string; x: number; y: number; align?: string; opacidade?: number }>,
+  chamadasText: [] as Array<{
+    pagina: number;
+    texto: string;
+    x: number;
+    y: number;
+    align?: string;
+    opacidade?: number;
+    estilo?: string;
+  }>,
   addPageCount: 0,
   linhasDesenhadas: [] as Array<{ pagina: number; x1: number; y1: number; x2: number; y2: number }>,
   imagensAdicionadas: [] as Array<{
@@ -32,6 +40,7 @@ vi.mock('jspdf', () => {
     private paginaAtual = 1;
     private totalPaginas = 1;
     private opacidadeAtual = 1;
+    private estiloFonteAtual = 'normal';
     internal = {
       pageSize: {
         getWidth: () => 595.28,
@@ -48,7 +57,9 @@ vi.mock('jspdf', () => {
       registrosPdf.iconesArredondados = [];
       registrosPdf.circulosDesenhados = [];
     }
-    setFont() {}
+    setFont(_familia: string, estilo = 'normal') {
+      this.estiloFonteAtual = estilo;
+    }
     setFontSize() {}
     setTextColor() {}
     setFillColor() {}
@@ -135,6 +146,7 @@ vi.mock('jspdf', () => {
           y: y + idx * 12,
           align: opts?.align,
           opacidade: this.opacidadeAtual,
+          estilo: this.estiloFonteAtual,
         });
       });
     }
@@ -146,6 +158,9 @@ vi.mock('jspdf', () => {
 });
 
 import {
+  extrairBlocosRicosDeNota,
+  formatarNotaParaMarkdown,
+  gerarDocxEsquematizado,
   gerarMarkdownEsquematizado,
   gerarNomeArquivoExportacao,
   gerarPdfEsquematizado,
@@ -859,5 +874,149 @@ describe('Exportação em PDF em 2 colunas e preservação de quebras', () => {
     expect(todoTextoPdf).toContain('CP · Art. 1º');
     expect(todoTextoPdf).toContain('Presunção de inocência aplicada ao processo penal');
     expect(todoTextoPdf).not.toContain('Nota de outro caderno não vinculada');
+  });
+
+  it('preserva negrito, itálico, sublinhado, tachado e listas em notas do caderno e comentários ao exportar Markdown, PDF e DOCX', async () => {
+    const htmlRicoNota =
+      '<p>Regra com <b>negrito importante</b>, <i>itálico</i>, <b><i>ambos</i></b>, <u>sublinhado</u> e <s>tachado</s>.</p>' +
+      '<ul><li><b>Item A:</b> primeiro ponto</li><li>Segundo ponto</li></ul>' +
+      '<ol><li>Passo um</li><li>Passo dois</li></ol>';
+
+    const blocos = extrairBlocosRicosDeNota({
+      conteudoHtml: htmlRicoNota,
+      conteudoTexto: 'fallback',
+    });
+    expect(blocos.some((b) => b.runs.some((r) => r.negrito && r.texto.includes('negrito importante')))).toBe(true);
+    expect(blocos.some((b) => b.runs.some((r) => r.italico && r.texto.includes('itálico')))).toBe(true);
+    expect(blocos.some((b) => b.runs.some((r) => r.negrito && r.italico && r.texto.includes('ambos')))).toBe(true);
+    expect(blocos.some((b) => b.tipo === 'item_lista' && !b.ordenado && b.runs.some((r) => r.negrito && r.texto.includes('Item A:')))).toBe(true);
+    expect(blocos.some((b) => b.tipo === 'item_lista' && b.ordenado && b.indiceOrdenado === 2)).toBe(true);
+
+    const mdFormatado = formatarNotaParaMarkdown({
+      conteudoHtml: htmlRicoNota,
+      conteudoTexto: 'fallback',
+    });
+    expect(mdFormatado).toContain('**negrito importante**');
+    expect(mdFormatado).toContain('*itálico*');
+    expect(mdFormatado).toContain('***ambos***');
+    expect(mdFormatado).toContain('<u>sublinhado</u>');
+    expect(mdFormatado).toContain('~~tachado~~');
+    expect(mdFormatado).toContain('- **Item A:** primeiro ponto');
+    expect(mdFormatado).toContain('1. Passo um');
+    expect(mdFormatado).toContain('2. Passo dois');
+
+    const arts: Artigo[] = [
+      {
+        id: 'art_1',
+        codigoId: 'cod_cf',
+        numero: '1º',
+        numeroSort: 1,
+        ordem: 0,
+        hierarquia: { titulo: 'Título I' },
+        blocos: [
+          {
+            id: 'blk_1',
+            tipo: 'caput',
+            rotulo: 'caput',
+            nivel: 0,
+            texto: 'Todo poder emana do povo.',
+          },
+        ],
+        textoIntegral: 'Todo poder emana do povo.',
+        favorito: false,
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    const anotacoes: Anotacao[] = [
+      {
+        id: 'not_rica',
+        codigoId: 'cod_cf',
+        artigoId: 'art_1',
+        conteudoHtml: '<p>Comentário com <strong>destaque forte</strong> e <em>observação</em>.</p><ul><li>Primeiro item</li></ul>',
+        conteudoTexto: 'Comentário com destaque forte e observação. Primeiro item',
+        tags: [],
+        criadoEm: Date.now(),
+        atualizadoEm: Date.now(),
+      },
+    ];
+
+    const caderno: Colecao = {
+      id: 'cad_rico',
+      nome: 'Caderno Formatado',
+      artigoIds: ['art_1'],
+      notasLivres: [
+        {
+          id: 'nl_rico',
+          titulo: 'Resumo Formatado',
+          conteudoHtml: htmlRicoNota,
+          conteudoTexto: 'texto plano',
+          criadoEm: Date.now(),
+          atualizadoEm: Date.now(),
+        },
+      ],
+      incluirTodasMarcacoesDosArtigos: true,
+      criadoEm: Date.now(),
+      atualizadoEm: Date.now(),
+    };
+
+    const dados = prepararDadosExportacaoCaderno(
+      caderno,
+      {
+        codigos: [CODIGO_TESTE],
+        artigos: arts,
+        grifos: [],
+        anotacoes,
+      },
+      CORES_TESTE,
+      {
+        escopo: 'codigo_inteiro',
+        somenteTrechosGrifados: false,
+        incluirTextoIntegral: true,
+        incluirArtigosSemMarcacoes: true,
+        agrupamento: 'ordem_codigo',
+        formato: 'markdown',
+      }
+    );
+
+    const md = gerarMarkdownEsquematizado(dados);
+    expect(md).toContain('**negrito importante**');
+    expect(md).toContain('**destaque forte**');
+    expect(md).toContain('*observação*');
+
+    const pdfBlob = gerarPdfEsquematizado({ ...dados, opcoes: { ...dados.opcoes, formato: 'pdf' } });
+    expect(pdfBlob.type).toBe('application/pdf');
+
+    const temNegritoNotaLivre = registrosPdf.chamadasText.some(
+      (c) => c.estilo === 'bold' && c.texto.includes('negrito')
+    );
+    const temItalicoNotaLivre = registrosPdf.chamadasText.some(
+      (c) => c.estilo === 'italic' && c.texto.includes('itálico')
+    );
+    const temBoldItalic = registrosPdf.chamadasText.some(
+      (c) => c.estilo === 'bolditalic' && c.texto.includes('ambos')
+    );
+    const temNegritoComentario = registrosPdf.chamadasText.some(
+      (c) => c.estilo === 'bold' && c.texto.includes('destaque')
+    );
+    const temItalicoComentario = registrosPdf.chamadasText.some(
+      (c) => c.estilo === 'italic' && c.texto.includes('observação')
+    );
+    const temListaCaderno = registrosPdf.chamadasText.some((c) => c.texto.includes('•'));
+
+    expect(temNegritoNotaLivre).toBe(true);
+    expect(temItalicoNotaLivre).toBe(true);
+    expect(temBoldItalic).toBe(true);
+    expect(temNegritoComentario).toBe(true);
+    expect(temItalicoComentario).toBe(true);
+    expect(temListaCaderno).toBe(true);
+
+    // Garante que exportação DOCX com notas e comentários formatados gera Blob válido
+    const docxBlob = await gerarDocxEsquematizado({
+      ...dados,
+      opcoes: { ...dados.opcoes, formato: 'docx' },
+    });
+    expect(docxBlob).toBeInstanceOf(Blob);
+    expect(docxBlob.size).toBeGreaterThan(0);
   });
 });

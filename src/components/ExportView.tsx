@@ -2,13 +2,13 @@ import { Download } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookLoader, CarregandoPagina } from '@/src/components/BookLoader';
+import { SafeHtmlContent } from '@/src/components/SafeHtmlContent';
 import { db } from '@/src/db/database';
 import {
   type AgrupamentoExportacao,
   type EscopoExportacao,
   executarExportacao,
   type FormatoExportacao,
-  obterTextoAnotacaoPreservandoQuebras,
   prepararDadosExportacao,
 } from '@/src/export/exporters';
 import { segmentarTextoComGrifos } from '@/src/parser/anchor';
@@ -499,14 +499,25 @@ export const ExportView: React.FC = () => {
                             <div className="mt-2 rounded-lg bg-[var(--bg-canvas)] p-2.5 space-y-1 text-xs">
                               <p className="font-semibold text-[var(--text-primary)]">Anotações:</p>
                               {ns.map((n) => (
-                                <p
+                                <div
                                   key={n.id}
-                                  className="text-[var(--text-secondary)] whitespace-pre-line"
+                                  className="text-[var(--text-secondary)] space-y-0.5"
                                 >
-                                  • {n.trechoSelecionado ? `"${n.trechoSelecionado}" — ` : ''}
-                                  {obterTextoAnotacaoPreservandoQuebras(n)}
-                                  {n.jurisprudencia ? ` (Jur.: ${n.jurisprudencia})` : ''}
-                                </p>
+                                  {n.trechoSelecionado && (
+                                    <p className="italic text-[var(--text-muted)]">
+                                      • “{n.trechoSelecionado}”
+                                    </p>
+                                  )}
+                                  <SafeHtmlContent
+                                    html={n.conteudoHtml || n.conteudoTexto}
+                                    className="pl-2 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4"
+                                  />
+                                  {n.jurisprudencia && (
+                                    <p className="pl-2 italic text-[var(--text-muted)]">
+                                      Jur.: {n.jurisprudencia}
+                                    </p>
+                                  )}
+                                </div>
                               ))}
                             </div>
                           )}

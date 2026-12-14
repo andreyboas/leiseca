@@ -33,6 +33,8 @@ import type {
 import {
   extrairTextoDeHtmlSeguro,
   formatarNomeArquivoLeiSeca,
+  parsearHtmlSeguroParaNos,
+  type SafeHtmlNode,
   sanitizarNomeArquivo,
 } from '@/src/utils/security';
 import { formatarDataBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
@@ -244,7 +246,7 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
     linhas.push('');
     for (const nota of cadernoMeta.notasLivres) {
       linhas.push(`### ${nota.titulo}`);
-      const corpo = obterTextoAnotacaoPreservandoQuebras(nota);
+      const corpo = formatarNotaParaMarkdown(nota);
       if (corpo) {
         linhas.push(corpo);
       }
@@ -290,7 +292,8 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
         linhas.push(`### ${rotuloArtigo(item.art)}`);
         linhas.push(`> ==${item.grifo.trecho}==`);
         for (const n of item.notas) {
-          linhas.push(`- **Nota:** ${obterTextoAnotacaoPreservandoQuebras(n)}`);
+          const corpoMd = formatarNotaParaMarkdown(n).replace(/\n/g, '\n  ');
+          linhas.push(`- **Nota:** ${corpoMd}`);
           if (n.jurisprudencia) linhas.push(`  - *Jurisprudência:* ${n.jurisprudencia}`);
         }
         linhas.push('');
@@ -302,7 +305,8 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
         if (av.nota.trechoSelecionado) {
           linhas.push(`> "${av.nota.trechoSelecionado}"`);
         }
-        linhas.push(`- **Nota:** ${obterTextoAnotacaoPreservandoQuebras(av.nota)}`);
+        const corpoMd = formatarNotaParaMarkdown(av.nota).replace(/\n/g, '\n  ');
+        linhas.push(`- **Nota:** ${corpoMd}`);
         if (av.nota.jurisprudencia) {
           linhas.push(`  - *Jurisprudência:* ${av.nota.jurisprudencia}`);
         }
@@ -329,7 +333,8 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
         if (item.nota.trechoSelecionado) {
           linhas.push(`> "${item.nota.trechoSelecionado}"`);
         }
-        linhas.push(`- **Nota:** ${obterTextoAnotacaoPreservandoQuebras(item.nota)}`);
+        const corpoMd = formatarNotaParaMarkdown(item.nota).replace(/\n/g, '\n  ');
+        linhas.push(`- **Nota:** ${corpoMd}`);
         if (item.nota.jurisprudencia) {
           linhas.push(`  - *Jurisprudência:* ${item.nota.jurisprudencia}`);
         }
@@ -399,7 +404,7 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
       for (const n of ns) {
         const trechoInfo = n.trechoSelecionado ? `*(Sobre "${n.trechoSelecionado}")* ` : '';
         const tagsInfo = n.tags.length > 0 ? ` \`[${n.tags.join(', ')}]\`` : '';
-        const corpoMd = obterTextoAnotacaoPreservandoQuebras(n).replace(/\n/g, '\n  ');
+        const corpoMd = formatarNotaParaMarkdown(n).replace(/\n/g, '\n  ');
         linhas.push(`- ${trechoInfo}${corpoMd}${tagsInfo}`);
         if (n.jurisprudencia) {
           linhas.push(`  - *Jurisprudência/Súmula:* ${n.jurisprudencia}`);
@@ -415,6 +420,329 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
   );
 
   return linhas.join('\n');
+}
+
+export interface EstiloTextoRico {
+  negrito?: boolean;
+  italico?: boolean;
+  sublinhado?: boolean;
+  tachado?: boolean;
+  codigo?: boolean;
+}
+
+export interface RunTextoRico extends EstiloTextoRico {
+  texto: string;
+}
+
+export interface BlocoNotaRico {
+  tipo: 'paragrafo' | 'item_lista' | 'citacao' | 'linha_vazia';
+  marcador?: string;
+  nivelLista?: number;
+  ordenado?: boolean;
+  indiceOrdenado?: number;
+  runs: RunTextoRico[];
+}
+
+const TAGS_BLOCO_RICO = new Set(['p', 'div', 'blockquote', 'pre']);
+
+function mesmoEstiloRico(a: EstiloTextoRico, b: EstiloTextoRico): boolean {
+  return (
+    !!a.negrito === !!b.negrito &&
+    !!a.italico === !!b.italico &&
+    !!a.sublinhado === !!b.sublinhado &&
+    !!a.tachado === !!b.tachado &&
+    !!a.codigo === !!b.codigo
+  );
+}
+
+function apenasBrNosFilhos(filhos: SafeHtmlNode[] = []): boolean {
+  if (filhos.length === 0) return false;
+  let temBr = false;
+  for (const f of filhos) {
+    if (f.tipo === 'elemento' && f.tag === 'br') {
+      temBr = true;
+      continue;
+    }
+    if (f.tipo === 'texto' && !(f.texto || '').replace(/\u00a0/g, ' ').trim()) {
+      continue;
+    }
+    return false;
+  }
+  return temBr;
+}
+
+function limparRunsDeBloco(runs: RunTextoRico[]): RunTextoRico[] {
+  const mesclados: RunTextoRico[] = [];
+  for (const r of runs) {
+    if (!r.texto) continue;
+    const ant = mesclados[mesclados.length - 1];
+    if (ant && mesmoEstiloRico(ant, r)) {
+      ant.texto += r.texto;
+    } else {
+      mesclados.push({ ...r });
+    }
+  }
+  while (mesclados.length > 0) {
+    const primeiro = mesclados[0];
+    const semInicio = primeiro.texto.replace(/^\s+/, '');
+    if (semInicio.length === 0) {
+      mesclados.shift();
+    } else {
+      primeiro.texto = semInicio;
+      break;
+    }
+  }
+  while (mesclados.length > 0) {
+    const ultimo = mesclados[mesclados.length - 1];
+    const semFim = ultimo.texto.replace(/\s+$/, '');
+    if (semFim.length === 0) {
+      mesclados.pop();
+    } else {
+      ultimo.texto = semFim;
+      break;
+    }
+  }
+  return mesclados;
+}
+
+export function extrairBlocosRicosDeNota(
+  n: Pick<Anotacao, 'conteudoHtml' | 'conteudoTexto'>
+): BlocoNotaRico[] {
+  const html = n.conteudoHtml?.trim() || '';
+  if (!html) {
+    const textoPlano = (n.conteudoTexto || '').replace(/\r\n?/g, '\n').trim();
+    if (!textoPlano) return [];
+    return textoPlano.split('\n').map((linha) => {
+      if (!linha.trim()) {
+        return { tipo: 'linha_vazia', runs: [] };
+      }
+      return { tipo: 'paragrafo', runs: [{ texto: linha }] };
+    });
+  }
+
+  const nos = parsearHtmlSeguroParaNos(html);
+  if (nos.length === 0) {
+    const textoPlano = (n.conteudoTexto || '').replace(/\r\n?/g, '\n').trim();
+    if (!textoPlano) return [];
+    return textoPlano.split('\n').map((linha) =>
+      linha.trim() ? { tipo: 'paragrafo', runs: [{ texto: linha }] } : { tipo: 'linha_vazia', runs: [] }
+    );
+  }
+
+  const blocos: BlocoNotaRico[] = [];
+  let runsAtuais: RunTextoRico[] = [];
+  let contextoBlocoAtual: {
+    tipo: 'paragrafo' | 'item_lista' | 'citacao';
+    marcador?: string;
+    nivelLista?: number;
+    ordenado?: boolean;
+    indiceOrdenado?: number;
+  } = { tipo: 'paragrafo' };
+
+  const descarregarBloco = (permitirVazio = false): boolean => {
+    const limpos = limparRunsDeBloco(runsAtuais);
+    runsAtuais = [];
+    if (limpos.length === 0) {
+      if (permitirVazio) {
+        blocos.push({ tipo: 'linha_vazia', runs: [] });
+        return true;
+      }
+      return false;
+    }
+    blocos.push({
+      tipo: contextoBlocoAtual.tipo,
+      marcador: contextoBlocoAtual.marcador,
+      nivelLista: contextoBlocoAtual.nivelLista,
+      ordenado: contextoBlocoAtual.ordenado,
+      indiceOrdenado: contextoBlocoAtual.indiceOrdenado,
+      runs: limpos,
+    });
+    return true;
+  };
+
+  const adicionarTextoComQuebras = (textoBruto: string, estilo: EstiloTextoRico) => {
+    const normalizado = textoBruto.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
+    if (!normalizado) return;
+    const partes = normalizado.split('\n');
+    partes.forEach((parte, idx) => {
+      if (idx > 0) {
+        const haviaTexto = descarregarBloco(false);
+        if (!haviaTexto && parte.length === 0) {
+          blocos.push({ tipo: 'linha_vazia', runs: [] });
+        }
+      }
+      if (parte.length > 0) {
+        runsAtuais.push({ ...estilo, texto: parte });
+      }
+    });
+  };
+
+  const percorrer = (
+    listaNos: SafeHtmlNode[],
+    estilo: EstiloTextoRico,
+    listaCtx?: { tipo: 'ul' | 'ol'; nivel: number; indice: number }
+  ) => {
+    for (const no of listaNos) {
+      if (no.tipo === 'texto') {
+        const raw = no.texto || '';
+        // Ignora texto exclusivamente de indentação entre blocos quando não há linha aberta
+        if (runsAtuais.length === 0 && /^[\n\r\t ]+$/.test(raw)) {
+          continue;
+        }
+        adicionarTextoComQuebras(raw, estilo);
+        continue;
+      }
+
+      if (no.tipo !== 'elemento' || !no.tag) continue;
+      const tag = no.tag.toLowerCase();
+      const filhos = no.filhos || [];
+
+      if (tag === 'br') {
+        const descarregou = descarregarBloco(false);
+        if (!descarregou) {
+          blocos.push({ tipo: 'linha_vazia', runs: [] });
+        }
+        continue;
+      }
+
+      if (tag === 'b' || tag === 'strong') {
+        percorrer(filhos, { ...estilo, negrito: true }, listaCtx);
+        continue;
+      }
+      if (tag === 'i' || tag === 'em') {
+        percorrer(filhos, { ...estilo, italico: true }, listaCtx);
+        continue;
+      }
+      if (tag === 'u') {
+        percorrer(filhos, { ...estilo, sublinhado: true }, listaCtx);
+        continue;
+      }
+      if (tag === 's' || tag === 'strike') {
+        percorrer(filhos, { ...estilo, tachado: true }, listaCtx);
+        continue;
+      }
+      if (tag === 'code') {
+        percorrer(filhos, { ...estilo, codigo: true }, listaCtx);
+        continue;
+      }
+
+      if (tag === 'ul' || tag === 'ol') {
+        descarregarBloco(false);
+        const nivel = listaCtx ? listaCtx.nivel + 1 : 0;
+        const subLista = { tipo: tag as 'ul' | 'ol', nivel, indice: 1 };
+        percorrer(filhos, estilo, subLista);
+        descarregarBloco(false);
+        continue;
+      }
+
+      if (tag === 'li') {
+        descarregarBloco(false);
+        const ordenado = listaCtx?.tipo === 'ol';
+        const indiceAtual = listaCtx ? listaCtx.indice++ : 1;
+        const nivel = listaCtx?.nivel ?? 0;
+        const marcador = ordenado ? `${indiceAtual}. ` : '• ';
+        const anterior = contextoBlocoAtual;
+        contextoBlocoAtual = {
+          tipo: 'item_lista',
+          marcador,
+          nivelLista: nivel,
+          ordenado,
+          indiceOrdenado: ordenado ? indiceAtual : undefined,
+        };
+        percorrer(filhos, estilo, listaCtx);
+        descarregarBloco(false);
+        contextoBlocoAtual = anterior;
+        continue;
+      }
+
+      if (TAGS_BLOCO_RICO.has(tag)) {
+        descarregarBloco(false);
+        if (apenasBrNosFilhos(filhos)) {
+          blocos.push({ tipo: 'linha_vazia', runs: [] });
+          continue;
+        }
+        const anterior = contextoBlocoAtual;
+        if (tag === 'blockquote') {
+          contextoBlocoAtual = { tipo: 'citacao' };
+        }
+        const estiloBloco = tag === 'pre' ? { ...estilo, codigo: true } : estilo;
+        percorrer(filhos, estiloBloco, listaCtx);
+        descarregarBloco(false);
+        contextoBlocoAtual = anterior;
+        continue;
+      }
+
+      percorrer(filhos, estilo, listaCtx);
+    }
+  };
+
+  percorrer(nos, {});
+  descarregarBloco(false);
+
+  while (blocos.length > 0 && blocos[0].tipo === 'linha_vazia') {
+    blocos.shift();
+  }
+  while (blocos.length > 0 && blocos[blocos.length - 1].tipo === 'linha_vazia') {
+    blocos.pop();
+  }
+
+  return blocos;
+}
+
+function formatarRunsMarkdown(runs: RunTextoRico[]): string {
+  return runs
+    .map((r) => {
+      if (!r.texto) return '';
+      const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.texto);
+      const lead = match?.[1] || '';
+      const core = match?.[2] || '';
+      const trail = match?.[3] || '';
+      if (!core) return r.texto;
+
+      let out = core;
+      if (r.codigo) {
+        out = `\`${out}\``;
+      }
+      if (r.negrito && r.italico) {
+        out = `***${out}***`;
+      } else if (r.negrito) {
+        out = `**${out}**`;
+      } else if (r.italico) {
+        out = `*${out}*`;
+      }
+      if (r.tachado) {
+        out = `~~${out}~~`;
+      }
+      if (r.sublinhado) {
+        out = `<u>${out}</u>`;
+      }
+      return `${lead}${out}${trail}`;
+    })
+    .join('');
+}
+
+export function formatarNotaParaMarkdown(
+  n: Pick<Anotacao, 'conteudoHtml' | 'conteudoTexto'>
+): string {
+  const blocos = extrairBlocosRicosDeNota(n);
+  if (blocos.length === 0) {
+    return obterTextoAnotacaoPreservandoQuebras(n);
+  }
+  return blocos
+    .map((b) => {
+      if (b.tipo === 'linha_vazia') return '';
+      const conteudo = formatarRunsMarkdown(b.runs);
+      if (b.tipo === 'item_lista') {
+        const recuo = '  '.repeat(b.nivelLista ?? 0);
+        const prefixo = b.ordenado ? `${b.indiceOrdenado ?? 1}. ` : '- ';
+        return `${recuo}${prefixo}${conteudo}`;
+      }
+      if (b.tipo === 'citacao') {
+        return `> ${conteudo}`;
+      }
+      return conteudo;
+    })
+    .join('\n');
 }
 
 export function obterTextoAnotacaoPreservandoQuebras(
@@ -798,33 +1126,58 @@ export function gerarPdfEsquematizado(
   };
 
   const desenharRunsNoFluxo = (
-    runs: Array<{ texto: string; corHexBg: string | null; negrito?: boolean }>,
+    runs: Array<{
+      texto: string;
+      corHexBg: string | null;
+      negrito?: boolean;
+      italico?: boolean;
+      sublinhado?: boolean;
+      tachado?: boolean;
+      codigo?: boolean;
+      corTexto?: [number, number, number];
+    }>,
     offsetX: number,
     larguraMax: number,
     fontSize = 9,
-    lineHeight = 12
+    lineHeight = 12,
+    corTextoPadrao: [number, number, number] = [15, 23, 42],
+    recuoContinuacao = 0
   ) => {
-    const larguraEfetiva = Math.max(40, larguraMax);
+    const larguraEfetivaPrimeiraLinha = Math.max(40, larguraMax);
+    const recuoCont = Math.max(0, Math.min(recuoContinuacao, larguraEfetivaPrimeiraLinha - 40));
 
     interface TokenLinha {
       texto: string;
       corHexBg: string | null;
       negrito: boolean;
+      italico: boolean;
+      sublinhado: boolean;
+      tachado: boolean;
+      codigo: boolean;
+      corTexto: [number, number, number];
       largura: number;
     }
 
     let linhaAtual: TokenLinha[] = [];
     let larguraLinha = 0;
+    let ehPrimeiraLinha = true;
+
+    const larguraDisponivelAtual = () =>
+      ehPrimeiraLinha ? larguraEfetivaPrimeiraLinha : larguraEfetivaPrimeiraLinha - recuoCont;
+
+    const estiloFonteDeToken = (negrito: boolean, italico: boolean) =>
+      negrito && italico ? 'bolditalic' : negrito ? 'bold' : italico ? 'italic' : 'normal';
 
     const flushLinha = () => {
       if (linhaAtual.length === 0) return;
       garantirEspaco(lineHeight);
-      const xInicio = xColuna(colunaAtual) + offsetX;
+      const xInicio = xColuna(colunaAtual) + offsetX + (ehPrimeiraLinha ? 0 : recuoCont);
 
       let cursorX = xInicio;
       for (const tok of linhaAtual) {
-        if (tok.corHexBg && tok.texto.trim().length > 0) {
-          const [r, g, b] = hexParaRgb(tok.corHexBg);
+        const bgHex = tok.corHexBg || (tok.codigo ? '#f1f5f9' : null);
+        if (bgHex && tok.texto.trim().length > 0) {
+          const [r, g, b] = hexParaRgb(bgHex);
           doc.setFillColor(r, g, b);
           doc.rect(cursorX - 0.5, y - fontSize * 0.84, tok.largura + 1, fontSize * 1.15, 'F');
         }
@@ -832,39 +1185,110 @@ export function gerarPdfEsquematizado(
       }
 
       cursorX = xInicio;
-      doc.setTextColor(15, 23, 42);
+      const gruposTexto: Array<{
+        texto: string;
+        x: number;
+        largura: number;
+        negrito: boolean;
+        italico: boolean;
+        sublinhado: boolean;
+        tachado: boolean;
+        corTexto: [number, number, number];
+      }> = [];
+
       for (const tok of linhaAtual) {
-        doc.setFont('helvetica', tok.negrito ? 'bold' : 'normal');
-        doc.setFontSize(fontSize);
-        doc.text(tok.texto, cursorX, y);
+        const ant = gruposTexto[gruposTexto.length - 1];
+        if (
+          ant &&
+          ant.negrito === tok.negrito &&
+          ant.italico === tok.italico &&
+          ant.sublinhado === tok.sublinhado &&
+          ant.tachado === tok.tachado &&
+          ant.corTexto[0] === tok.corTexto[0] &&
+          ant.corTexto[1] === tok.corTexto[1] &&
+          ant.corTexto[2] === tok.corTexto[2]
+        ) {
+          ant.texto += tok.texto;
+          ant.largura += tok.largura;
+        } else {
+          gruposTexto.push({
+            texto: tok.texto,
+            x: cursorX,
+            largura: tok.largura,
+            negrito: tok.negrito,
+            italico: tok.italico,
+            sublinhado: tok.sublinhado,
+            tachado: tok.tachado,
+            corTexto: tok.corTexto,
+          });
+        }
         cursorX += tok.largura;
+      }
+
+      for (const grp of gruposTexto) {
+        doc.setFont('helvetica', estiloFonteDeToken(grp.negrito, grp.italico));
+        doc.setFontSize(fontSize);
+        doc.setTextColor(grp.corTexto[0], grp.corTexto[1], grp.corTexto[2]);
+        doc.text(grp.texto, grp.x, y);
+
+        if ((grp.sublinhado || grp.tachado) && grp.texto.trim().length > 0) {
+          doc.setDrawColor(grp.corTexto[0], grp.corTexto[1], grp.corTexto[2]);
+          doc.setLineWidth(0.5);
+          if (grp.sublinhado) {
+            doc.line(grp.x, y + 1.4, grp.x + grp.largura, y + 1.4);
+          }
+          if (grp.tachado) {
+            doc.line(grp.x, y - fontSize * 0.3, grp.x + grp.largura, y - fontSize * 0.3);
+          }
+        }
       }
 
       y += lineHeight;
       linhaAtual = [];
       larguraLinha = 0;
+      ehPrimeiraLinha = false;
     };
 
-    const adicionarToken = (textoToken: string, corHexBg: string | null, negrito: boolean) => {
-      doc.setFont('helvetica', negrito ? 'bold' : 'normal');
+    const adicionarToken = (
+      textoToken: string,
+      corHexBg: string | null,
+      negrito: boolean,
+      italico: boolean,
+      sublinhado: boolean,
+      tachado: boolean,
+      codigo: boolean,
+      corTexto: [number, number, number]
+    ) => {
+      doc.setFont('helvetica', estiloFonteDeToken(negrito, italico));
       doc.setFontSize(fontSize);
       const larguraToken = doc.getTextWidth(textoToken);
       const ehEspaco = /^\s+$/.test(textoToken);
 
       if (linhaAtual.length === 0 && ehEspaco) return;
 
-      if (linhaAtual.length > 0 && larguraLinha + larguraToken > larguraEfetiva) {
+      if (linhaAtual.length > 0 && larguraLinha + larguraToken > larguraDisponivelAtual()) {
         flushLinha();
         if (ehEspaco) return;
       }
 
-      if (linhaAtual.length === 0 && larguraToken > larguraEfetiva) {
-        const pedacos: string[] = doc.splitTextToSize(textoToken, larguraEfetiva);
+      const maxDisp = larguraDisponivelAtual();
+      if (linhaAtual.length === 0 && larguraToken > maxDisp) {
+        const pedacos: string[] = doc.splitTextToSize(textoToken, maxDisp);
         pedacos.forEach((pedaco, idxPedaco) => {
-          doc.setFont('helvetica', negrito ? 'bold' : 'normal');
+          doc.setFont('helvetica', estiloFonteDeToken(negrito, italico));
           doc.setFontSize(fontSize);
           const wPedaco = doc.getTextWidth(pedaco);
-          linhaAtual.push({ texto: pedaco, corHexBg, negrito, largura: wPedaco });
+          linhaAtual.push({
+            texto: pedaco,
+            corHexBg,
+            negrito,
+            italico,
+            sublinhado,
+            tachado,
+            codigo,
+            corTexto,
+            largura: wPedaco,
+          });
           larguraLinha += wPedaco;
           if (idxPedaco < pedacos.length - 1) {
             flushLinha();
@@ -877,6 +1301,11 @@ export function gerarPdfEsquematizado(
         texto: textoToken,
         corHexBg,
         negrito,
+        italico,
+        sublinhado,
+        tachado,
+        codigo,
+        corTexto,
         largura: larguraToken,
       });
       larguraLinha += larguraToken;
@@ -891,16 +1320,144 @@ export function gerarPdfEsquematizado(
           } else {
             garantirEspaco(lineHeight * 0.75);
             y += lineHeight * 0.75;
+            ehPrimeiraLinha = false;
           }
         }
         const tokens = parte.split(/(\s+)/).filter((t) => t.length > 0);
         for (const token of tokens) {
-          adicionarToken(token, run.corHexBg, !!run.negrito);
+          adicionarToken(
+            token,
+            run.corHexBg,
+            !!run.negrito,
+            !!run.italico,
+            !!run.sublinhado,
+            !!run.tachado,
+            !!run.codigo,
+            run.corTexto || corTextoPadrao
+          );
         }
       });
     }
 
     flushLinha();
+  };
+
+  const desenharBlocosRicosNota = (
+    nota: Pick<Anotacao, 'conteudoHtml' | 'conteudoTexto'>,
+    offsetX: number,
+    larguraMax: number,
+    fontSize: number,
+    lineHeight: number,
+    corTexto: [number, number, number],
+    opcoesNota?: {
+      prefixoPrimeiroBloco?: { texto: string; negrito?: boolean; italico?: boolean };
+      italicoPadrao?: boolean;
+    }
+  ) => {
+    const blocos = extrairBlocosRicosDeNota(nota);
+    if (blocos.length === 0) return;
+
+    let prefixoConsumido = false;
+
+    for (const bloco of blocos) {
+      if (bloco.tipo === 'linha_vazia') {
+        garantirEspaco(lineHeight * 0.65);
+        y += lineHeight * 0.65;
+        continue;
+      }
+
+      const recuoExtra =
+        bloco.tipo === 'item_lista'
+          ? 6 + Math.min(bloco.nivelLista ?? 0, 3) * 10
+          : bloco.tipo === 'citacao'
+          ? 8
+          : 0;
+      const xBloco = offsetX + recuoExtra;
+      const largBloco = Math.max(40, larguraMax - recuoExtra);
+
+      const runsFluxo: Array<{
+        texto: string;
+        corHexBg: string | null;
+        negrito?: boolean;
+        italico?: boolean;
+        sublinhado?: boolean;
+        tachado?: boolean;
+        codigo?: boolean;
+        corTexto?: [number, number, number];
+      }> = [];
+
+      let recuoContinuacao = 0;
+
+      if (!prefixoConsumido && opcoesNota?.prefixoPrimeiroBloco) {
+        prefixoConsumido = true;
+        runsFluxo.push({
+          texto: opcoesNota.prefixoPrimeiroBloco.texto,
+          corHexBg: null,
+          negrito: opcoesNota.prefixoPrimeiroBloco.negrito,
+          italico: opcoesNota.prefixoPrimeiroBloco.italico,
+          corTexto,
+        });
+        if (bloco.tipo !== 'item_lista') {
+          doc.setFont(
+            'helvetica',
+            opcoesNota.prefixoPrimeiroBloco.negrito && opcoesNota.prefixoPrimeiroBloco.italico
+              ? 'bolditalic'
+              : opcoesNota.prefixoPrimeiroBloco.negrito
+              ? 'bold'
+              : opcoesNota.prefixoPrimeiroBloco.italico
+              ? 'italic'
+              : 'normal'
+          );
+          doc.setFontSize(fontSize);
+          if (opcoesNota.prefixoPrimeiroBloco.texto === '• ') {
+            recuoContinuacao = doc.getTextWidth('• ');
+          }
+        }
+      }
+
+      if (bloco.tipo === 'item_lista' && bloco.marcador) {
+        runsFluxo.push({
+          texto: bloco.marcador,
+          corHexBg: null,
+          negrito: !!bloco.ordenado,
+          corTexto,
+        });
+        doc.setFont('helvetica', bloco.ordenado ? 'bold' : 'normal');
+        doc.setFontSize(fontSize);
+        recuoContinuacao += doc.getTextWidth(bloco.marcador);
+      }
+
+      for (const r of bloco.runs) {
+        runsFluxo.push({
+          texto: r.texto,
+          corHexBg: null,
+          negrito: r.negrito,
+          italico: r.italico ?? (bloco.tipo === 'citacao' ? true : opcoesNota?.italicoPadrao),
+          sublinhado: r.sublinhado,
+          tachado: r.tachado,
+          codigo: r.codigo,
+          corTexto: bloco.tipo === 'citacao' ? [71, 85, 105] : corTexto,
+        });
+      }
+
+      const yInicioBloco = y;
+      desenharRunsNoFluxo(
+        runsFluxo,
+        xBloco,
+        largBloco,
+        fontSize,
+        lineHeight,
+        corTexto,
+        recuoContinuacao
+      );
+
+      if (bloco.tipo === 'citacao' && y > yInicioBloco) {
+        const xBarra = xColuna(colunaAtual) + offsetX + 3;
+        doc.setDrawColor(148, 163, 184);
+        doc.setLineWidth(1.2);
+        doc.line(xBarra, yInicioBloco - fontSize * 0.75, xBarra, y - lineHeight + 2);
+      }
+    }
   };
 
   if (cadernoMeta && cadernoMeta.notasLivres.length > 0) {
@@ -918,10 +1475,7 @@ export function gerarPdfEsquematizado(
     for (const notaLivre of cadernoMeta.notasLivres) {
       garantirEspaco(24);
       desenharTextoMultilinha(notaLivre.titulo, 0, larguraColuna, 9.5, 12, 'bold', [15, 23, 42]);
-      const corpoLivre = obterTextoAnotacaoPreservandoQuebras(notaLivre);
-      if (corpoLivre) {
-        desenharTextoMultilinha(corpoLivre, 4, larguraColuna - 4, 8.8, 11.5, 'normal', [51, 65, 85]);
-      }
+      desenharBlocosRicosNota(notaLivre, 4, larguraColuna - 4, 8.8, 11.5, [51, 65, 85]);
       if (notaLivre.jurisprudencia) {
         desenharTextoMultilinha(
           `Jurisprudência: ${notaLivre.jurisprudencia}`,
@@ -993,19 +1547,9 @@ export function gerarPdfEsquematizado(
           12
         );
         for (const n of item.notas) {
-          const corpoNota = obterTextoAnotacaoPreservandoQuebras(n);
-          if (corpoNota) {
-            desenharTextoMultilinha(
-              corpoNota,
-              8,
-              larguraColuna - 8,
-              8.5,
-              11,
-              'italic',
-              [71, 85, 105],
-              'Nota: '
-            );
-          }
+          desenharBlocosRicosNota(n, 8, larguraColuna - 8, 8.5, 11, [71, 85, 105], {
+            prefixoPrimeiroBloco: { texto: 'Nota: ', negrito: true },
+          });
           if (n.jurisprudencia) {
             desenharTextoMultilinha(
               `Jurisprudência: ${n.jurisprudencia}`,
@@ -1046,19 +1590,9 @@ export function gerarPdfEsquematizado(
             [100, 116, 139]
           );
         }
-        const corpoAv = obterTextoAnotacaoPreservandoQuebras(av.nota);
-        if (corpoAv) {
-          desenharTextoMultilinha(
-            corpoAv,
-            8,
-            larguraColuna - 8,
-            8.5,
-            11,
-            'italic',
-            [71, 85, 105],
-            'Nota: '
-          );
-        }
+        desenharBlocosRicosNota(av.nota, 8, larguraColuna - 8, 8.5, 11, [71, 85, 105], {
+          prefixoPrimeiroBloco: { texto: 'Nota: ', negrito: true },
+        });
         if (av.nota.jurisprudencia) {
           desenharTextoMultilinha(
             `Jurisprudência: ${av.nota.jurisprudencia}`,
@@ -1113,19 +1647,9 @@ export function gerarPdfEsquematizado(
             [100, 116, 139]
           );
         }
-        const corpo = obterTextoAnotacaoPreservandoQuebras(item.nota);
-        if (corpo) {
-          desenharTextoMultilinha(
-            corpo,
-            8,
-            larguraColuna - 8,
-            8.5,
-            11,
-            'italic',
-            [71, 85, 105],
-            'Nota: '
-          );
-        }
+        desenharBlocosRicosNota(item.nota, 8, larguraColuna - 8, 8.5, 11, [71, 85, 105], {
+          prefixoPrimeiroBloco: { texto: 'Nota: ', negrito: true },
+        });
         if (item.nota.jurisprudencia) {
           desenharTextoMultilinha(
             `Jurisprudência: ${item.nota.jurisprudencia}`,
@@ -1221,19 +1745,9 @@ export function gerarPdfEsquematizado(
             [100, 116, 139]
           );
         }
-        const corpoNota = obterTextoAnotacaoPreservandoQuebras(n);
-        if (corpoNota) {
-          desenharTextoMultilinha(
-            corpoNota,
-            8,
-            larguraColuna - 8,
-            8.5,
-            11,
-            'normal',
-            [51, 65, 85],
-            '• '
-          );
-        }
+        desenharBlocosRicosNota(n, 8, larguraColuna - 8, 8.5, 11, [51, 65, 85], {
+          prefixoPrimeiroBloco: { texto: '• ' },
+        });
         if (n.jurisprudencia) {
           desenharTextoMultilinha(
             `Jurisprudência: ${n.jurisprudencia}`,
@@ -1356,7 +1870,7 @@ function segmentarTextoComGrifoFallback(
   }));
 }
 
-async function gerarDocxEsquematizado(dados: DadosExportacaoPreparados): Promise<Blob> {
+export async function gerarDocxEsquematizado(dados: DadosExportacaoPreparados): Promise<Blob> {
   const {
     codigo,
     cores,
@@ -1406,6 +1920,95 @@ async function gerarDocxEsquematizado(dados: DadosExportacaoPreparados): Promise
     new Paragraph({ text: '' })
   );
 
+  const criarParagrafosDocxNota = (
+    nota: Pick<Anotacao, 'conteudoHtml' | 'conteudoTexto'>,
+    opcoesDocx: {
+      corHex: string;
+      sizeHalfPt: number;
+      recuoBaseTwips?: number;
+      bulletPorPadrao?: boolean;
+      prefixoRuns?: TextRun[];
+      sufixoRuns?: TextRun[];
+    }
+  ): Paragraph[] => {
+    const blocos = extrairBlocosRicosDeNota(nota);
+    if (blocos.length === 0) return [];
+
+    const paragrafos: Paragraph[] = [];
+    let primeiroBloco = true;
+
+    for (let idx = 0; idx < blocos.length; idx++) {
+      const bloco = blocos[idx];
+      if (bloco.tipo === 'linha_vazia') {
+        paragrafos.push(new Paragraph({ text: '' }));
+        continue;
+      }
+
+      const runs: TextRun[] = [];
+      if (primeiroBloco && opcoesDocx.prefixoRuns) {
+        runs.push(...opcoesDocx.prefixoRuns);
+      }
+
+      if (bloco.tipo === 'item_lista' && bloco.ordenado) {
+        runs.push(
+          new TextRun({
+            text: `${bloco.indiceOrdenado ?? 1}. `,
+            bold: true,
+            size: opcoesDocx.sizeHalfPt,
+            color: opcoesDocx.corHex,
+          })
+        );
+      }
+
+      for (const r of bloco.runs) {
+        runs.push(
+          new TextRun({
+            text: r.texto,
+            bold: r.negrito || undefined,
+            italics: r.italico || (bloco.tipo === 'citacao' ? true : undefined),
+            underline: r.sublinhado ? {} : undefined,
+            strike: r.tachado || undefined,
+            font: r.codigo ? 'Courier New' : undefined,
+            size: opcoesDocx.sizeHalfPt,
+            color: bloco.tipo === 'citacao' ? '475569' : opcoesDocx.corHex,
+          })
+        );
+      }
+
+      const ehUltimoBloco = idx === blocos.length - 1;
+      if (ehUltimoBloco && opcoesDocx.sufixoRuns) {
+        runs.push(...opcoesDocx.sufixoRuns);
+      }
+
+      const usarBullet =
+        (bloco.tipo === 'item_lista' && !bloco.ordenado) ||
+        (primeiroBloco && opcoesDocx.bulletPorPadrao && bloco.tipo !== 'item_lista');
+
+      const recuoExtra =
+        bloco.tipo === 'item_lista' && bloco.ordenado
+          ? 360 * ((bloco.nivelLista ?? 0) + 1)
+          : bloco.tipo === 'citacao'
+          ? 480
+          : 0;
+      const recuoTotal = (opcoesDocx.recuoBaseTwips ?? 0) + recuoExtra;
+
+      paragrafos.push(
+        new Paragraph({
+          ...(usarBullet
+            ? { bullet: { level: Math.min(bloco.nivelLista ?? 0, 3) } }
+            : recuoTotal > 0
+            ? { indent: { left: recuoTotal } }
+            : {}),
+          children: runs,
+        })
+      );
+
+      primeiroBloco = false;
+    }
+
+    return paragrafos;
+  };
+
   if (cadernoMeta && cadernoMeta.notasLivres.length > 0) {
     children.push(
       new Paragraph({
@@ -1420,14 +2023,12 @@ async function gerarDocxEsquematizado(dados: DadosExportacaoPreparados): Promise
           heading: HeadingLevel.HEADING_3,
         })
       );
-      const corpo = obterTextoAnotacaoPreservandoQuebras(notaLivre);
-      if (corpo) {
-        children.push(
-          new Paragraph({
-            children: [new TextRun({ text: corpo, color: '334155' })],
-          })
-        );
-      }
+      children.push(
+        ...criarParagrafosDocxNota(notaLivre, {
+          corHex: '334155',
+          sizeHalfPt: 22,
+        })
+      );
       if (notaLivre.jurisprudencia) {
         children.push(
           new Paragraph({
@@ -1520,11 +2121,33 @@ async function gerarDocxEsquematizado(dados: DadosExportacaoPreparados): Promise
       );
       for (const n of ns) {
         const c = n.corId ? mapaCores.get(n.corId) : null;
-        const resumo = `${n.trechoSelecionado ? `[${n.trechoSelecionado}] ` : ''}${n.conteudoTexto}${c ? ` (${c.nome})` : ''}`;
+        const prefixoRuns = n.trechoSelecionado
+          ? [
+              new TextRun({
+                text: `[${n.trechoSelecionado}] `,
+                italics: true,
+                size: 20,
+                color: '64748B',
+              }),
+            ]
+          : undefined;
+        const sufixoRuns = c
+          ? [
+              new TextRun({
+                text: ` (${c.nome})`,
+                size: 18,
+                color: '64748B',
+              }),
+            ]
+          : undefined;
+
         children.push(
-          new Paragraph({
-            bullet: { level: 0 },
-            children: [new TextRun({ text: resumo, size: 20, color: '334155' })],
+          ...criarParagrafosDocxNota(n, {
+            corHex: '334155',
+            sizeHalfPt: 20,
+            bulletPorPadrao: true,
+            prefixoRuns,
+            sufixoRuns,
           })
         );
         if (n.jurisprudencia) {
