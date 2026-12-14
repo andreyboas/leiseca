@@ -679,14 +679,6 @@ describe('Exportação em PDF em 2 colunas e preservação de quebras', () => {
     expect(
       gerarNomeArquivoExportacao({ nome: 'Código Penal', sigla: 'CP' }, 'markdown')
     ).toBe('Código Penal - Lei Seca.md');
-
-    expect(
-      gerarNomeArquivoExportacao(
-        { nome: 'Código Penal', sigla: 'CP' },
-        'json',
-        '2026-11-29'
-      )
-    ).toBe('Backup Completo (2026-11-29) - Lei Seca.json');
   });
 
   it('exporta caderno específico em Markdown e PDF com notas livres, prefixo de código e marcações isoladas', () => {

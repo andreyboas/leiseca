@@ -17,7 +17,6 @@ import {
   MessageSquarePlus,
   NotebookPen,
   Plus,
-  Printer,
   Search,
   Shield,
   Tag as TagIcon,
@@ -438,7 +437,7 @@ export const NotebooksView: React.FC = () => {
     useState<ModoExportacaoCaderno>('caderno_completo');
   const [exportAgrupamento, setExportAgrupamento] =
     useState<AgrupamentoExportacao>('ordem_codigo');
-  const [exportFormato, setExportFormato] = useState<Exclude<FormatoExportacao, 'json'>>('pdf');
+  const [exportFormato, setExportFormato] = useState<FormatoExportacao>('pdf');
   const [exportandoCaderno, setExportandoCaderno] = useState(false);
 
   const marcarInteracaoPopover = () => {
@@ -1138,17 +1137,8 @@ export const NotebooksView: React.FC = () => {
                         </p>
                       </div>
 
-                      {/* Ações de Exportação, Impressão e Exclusão */}
+                      {/* Ações de Exportação e Exclusão */}
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => window.print()}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer whitespace-nowrap"
-                          title="Imprimir este caderno"
-                        >
-                          <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                          Imprimir
-                        </button>
                         <button
                           type="button"
                           onClick={() => setModalExportarAberto(true)}

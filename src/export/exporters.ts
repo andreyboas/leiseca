@@ -20,7 +20,6 @@ import {
   SITE_LABEL,
   SITE_URL,
 } from '@/src/config/siteBrand';
-import { exportarBackupCompleto } from '@/src/db/database';
 import { segmentarTextoComGrifos } from '@/src/parser/anchor';
 import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
 import type {
@@ -40,7 +39,7 @@ import { formatarDataBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers'
 
 export type EscopoExportacao = 'codigo_inteiro' | 'intervalo' | 'somente_marcados';
 export type AgrupamentoExportacao = 'ordem_codigo' | 'por_cor';
-export type FormatoExportacao = 'pdf' | 'docx' | 'markdown' | 'json';
+export type FormatoExportacao = 'pdf' | 'docx' | 'markdown';
 
 export interface OpcoesExportacao {
   codigoId: string;
@@ -164,16 +163,8 @@ function corParaDocxHighlight(
 
 export function gerarNomeArquivoExportacao(
   codigo: Pick<Codigo, 'nome' | 'sigla'>,
-  formato: FormatoExportacao,
-  dataStr = new Date().toISOString().slice(0, 10)
+  formato: FormatoExportacao
 ): string {
-  if (formato === 'json') {
-    return formatarNomeArquivoLeiSeca(
-      `Backup Completo (${dataStr})`,
-      'json',
-      'Backup Completo'
-    );
-  }
   const nomeBase = (codigo.nome || '').trim() || (codigo.sigla || '').trim() || 'Documento';
   const ext = formato === 'markdown' ? 'md' : formato;
   return formatarNomeArquivoLeiSeca(nomeBase, ext, 'Documento');
@@ -181,15 +172,6 @@ export function gerarNomeArquivoExportacao(
 
 export async function executarExportacao(dados: DadosExportacaoPreparados): Promise<void> {
   const { codigo, opcoes } = dados;
-
-  if (opcoes.formato === 'json') {
-    const backup = await exportarBackupCompleto();
-    const blob = new Blob([JSON.stringify(backup, null, 2)], {
-      type: 'application/json;charset=utf-8',
-    });
-    baixarBlob(blob, gerarNomeArquivoExportacao(codigo, 'json'));
-    return;
-  }
 
   if (opcoes.formato === 'markdown') {
     const md = gerarMarkdownEsquematizado(dados);

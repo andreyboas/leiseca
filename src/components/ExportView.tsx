@@ -1,8 +1,8 @@
-import { Download, FileUp, Upload } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookLoader, CarregandoPagina } from '@/src/components/BookLoader';
-import { db, importarBackupCompleto } from '@/src/db/database';
+import { db } from '@/src/db/database';
 import {
   type AgrupamentoExportacao,
   type EscopoExportacao,
@@ -14,9 +14,7 @@ import {
 import { segmentarTextoComGrifos } from '@/src/parser/anchor';
 import { formatarHierarquiaResumo } from '@/src/parser/legalParser';
 import { useLeiSecaStore } from '@/src/store/useLeiSecaStore';
-import type { BackupCompleto } from '@/src/types/domain';
 import { obterClasseContainerPagina } from '@/src/utils/layoutClasses';
-import { MAX_BACKUP_JSON_BYTES, parseJsonSeguro } from '@/src/utils/security';
 import { formatarDataBR, formatarRotuloUnidade } from '@/src/utils/studyHelpers';
 
 type ModoConteudoExportacao =
@@ -52,9 +50,6 @@ export const ExportView: React.FC = () => {
       setEscopo('somente_marcados');
     }
   };
-
-  const [modoRestauracao, setModoRestauracao] = useState<'mesclar' | 'substituir'>('mesclar');
-  const inputBackupRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!codigoSelecionadoId && codigos.length > 0) {
@@ -155,30 +150,6 @@ export const ExportView: React.FC = () => {
     }
   };
 
-  const handleImportarBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      if (file.size > MAX_BACKUP_JSON_BYTES) {
-        throw new Error('O arquivo de backup excede o limite máximo permitido (50 MB).');
-      }
-      const texto = await file.text();
-      const json = parseJsonSeguro<BackupCompleto>(texto);
-      const res = await importarBackupCompleto(json, modoRestauracao);
-      mostrarToast(
-        `Backup restaurado: ${res.codigosImportados} código(s) e ${res.artigosImportados} artigo(s).`,
-        'sucesso'
-      );
-    } catch (err) {
-      mostrarToast(
-        err instanceof Error ? err.message : 'Arquivo JSON inválido.',
-        'erro'
-      );
-    } finally {
-      if (inputBackupRef.current) inputBackupRef.current.value = '';
-    }
-  };
-
   if (codigosRaw === undefined) {
     return <CarregandoPagina texto="Carregando documentos para exportação…" />;
   }
@@ -188,10 +159,10 @@ export const ExportView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Exportação Esquematizada e Backup
+            Exportação Esquematizada
           </h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Gere cadernos de revisão em PDF, DOCX ou Markdown preservando cores dos grifos e anotações, ou restaure um backup completo em JSON.
+            Gere materiais de revisão em PDF, DOCX ou Markdown preservando cores dos grifos e anotações.
           </p>
         </div>
       </div>
@@ -364,8 +335,8 @@ export const ExportView: React.FC = () => {
               <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5">
                 Formato de saída
               </label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {(['pdf', 'docx', 'markdown', 'json'] as FormatoExportacao[]).map((fmt) => (
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['pdf', 'docx', 'markdown'] as FormatoExportacao[]).map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
@@ -387,7 +358,7 @@ export const ExportView: React.FC = () => {
               disabled={
                 !dadosPreparados ||
                 exportando ||
-                (formato !== 'json' && dadosPreparados.artigosFiltrados.length === 0)
+                dadosPreparados.artigosFiltrados.length === 0
               }
               onClick={handleExportar}
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
@@ -403,54 +374,6 @@ export const ExportView: React.FC = () => {
                 <BookLoader size="sm" mostrarTexto texto={`Gerando ${formato.toUpperCase()}…`} />
               </div>
             )}
-          </div>
-
-          {/* Importar / Restaurar Backup JSON */}
-          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                Restaurar backup JSON
-              </h2>
-              <FileUp className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
-            </div>
-            <p className="text-xs text-[var(--text-muted)]">
-              Importe um arquivo `.json` exportado pelo Lei Seca em outro dispositivo para restaurar seus códigos, grifos, notas e progresso.
-            </p>
-            <div className="flex items-center gap-4 text-xs text-[var(--text-secondary)]">
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  name="modoBackup"
-                  checked={modoRestauracao === 'mesclar'}
-                  onChange={() => setModoRestauracao('mesclar')}
-                />
-                Mesclar com atuais
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  name="modoBackup"
-                  checked={modoRestauracao === 'substituir'}
-                  onChange={() => setModoRestauracao('substituir')}
-                />
-                Substituir tudo
-              </label>
-            </div>
-            <input
-              ref={inputBackupRef}
-              type="file"
-              accept=".json,application/json"
-              onChange={handleImportarBackup}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => inputBackupRef.current?.click()}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              Selecionar arquivo de backup (.json)
-            </button>
           </div>
         </div>
 
