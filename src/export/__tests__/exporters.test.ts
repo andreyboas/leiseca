@@ -198,7 +198,7 @@ describe('Exportação em PDF em 2 colunas e preservação de quebras', () => {
     );
   });
 
-  it('inicia artigos na primeira página abaixo da legenda após ~3 linhas e preenche esquerda depois direita', () => {
+  it('inicia artigos na primeira página sem legenda de cores e preenche esquerda depois direita', () => {
     const artigos: Artigo[] = Array.from({ length: 14 }, (_, idx) => ({
       id: `art_${idx + 1}`,
       codigoId: 'cod_cf',
@@ -274,18 +274,17 @@ describe('Exportação em PDF em 2 colunas e preservação de quebras', () => {
     const blob = gerarPdfEsquematizado(dados);
     expect(blob.type).toBe('application/pdf');
 
-    // Art. 1 deve começar na página 1 (não em página separada após a legenda)
+    // Não deve incluir a legenda de cores de grifo no documento exportado
+    const chamadaLegenda = registrosPdf.chamadasText.find((c) =>
+      c.texto.includes('Legenda das Cores')
+    );
+    expect(chamadaLegenda).toBeUndefined();
+
+    // Art. 1 deve começar na página 1 em duas colunas
     const chamadaArt1 = registrosPdf.chamadasText.find(
       (c) => c.texto.includes('Art. 1') && c.pagina === 1
     );
     expect(chamadaArt1).toBeDefined();
-
-    // Deve haver pelo menos 3 linhas de folga (~36pt+) entre a legenda e o primeiro artigo
-    const chamadaLegenda = registrosPdf.chamadasText.find((c) =>
-      c.texto.includes('Amarelo:')
-    );
-    expect(chamadaLegenda).toBeDefined();
-    expect(chamadaArt1!.y - chamadaLegenda!.y).toBeGreaterThanOrEqual(36);
 
     // Página 1 deve usar duas colunas: coluna esquerda (x ~ 34) e coluna direita (x > 290)
     const chamadasPagina1Conteudo = registrosPdf.chamadasText.filter(

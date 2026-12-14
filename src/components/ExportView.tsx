@@ -408,22 +408,6 @@ export const ExportView: React.FC = () => {
                     Exportado em {formatarDataBR(Date.now())} ·{' '}
                     {dadosPreparados.artigosFiltrados.length} artigo(s)
                   </p>
-                  <div className="pt-2 space-y-1.5">
-                    <p className="text-xs font-semibold text-[var(--text-secondary)]">
-                      Legenda das cores:
-                    </p>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
-                      {configuracao.cores.map((cor) => (
-                        <span key={cor.id} className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
-                          <span
-                            className="inline-block h-3 w-3 rounded-xs border"
-                            style={{ backgroundColor: cor.hexBg, borderColor: cor.hexBorder }}
-                          />
-                          <strong>{cor.nome}:</strong> {cor.significado}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
                 </div>
 
                 {/* Prévia do Conteúdo */}

@@ -236,11 +236,6 @@ export function gerarMarkdownEsquematizado(dados: DadosExportacaoPreparados): st
     );
   }
   linhas.push('');
-  linhas.push('## Legenda das Cores');
-  for (const cor of cores) {
-    linhas.push(`- **${cor.nome}**: ${cor.significado}`);
-  }
-  linhas.push('');
   linhas.push('---');
   linhas.push('');
 
@@ -722,56 +717,7 @@ export function gerarPdfEsquematizado(
   doc.setDrawColor(226, 232, 240);
   doc.setLineWidth(0.75);
   doc.line(margemX, y, margemX + larguraTotal, y);
-  y += 14;
-
-  if (cores.length > 0) {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(15, 23, 42);
-    doc.text('Legenda das Cores de Grifo', margemX, y);
-    y += 13;
-
-    // Exibe a legenda em duas colunas compactas para aproveitar melhor a primeira folha
-    for (let i = 0; i < cores.length; i += 2) {
-      const corEsq = cores[i];
-      const corDir = cores[i + 1];
-
-      const renderItemLegenda = (cor: CorConfig, xBase: number): number => {
-        const [r, g, b] = hexParaRgb(cor.hexBg);
-        doc.setFillColor(r, g, b);
-        doc.rect(xBase, y - 7.5, 9, 9, 'F');
-        doc.setDrawColor(203, 213, 225);
-        doc.setLineWidth(0.4);
-        doc.rect(xBase, y - 7.5, 9, 9, 'S');
-
-        const textoLegenda = cor.significado
-          ? `${cor.nome}: ${cor.significado}`
-          : cor.nome;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.5);
-        doc.setTextColor(51, 65, 85);
-        const linhas = doc.splitTextToSize(textoLegenda, larguraColuna - 15);
-        linhas.forEach((ln: string, idxLn: number) => {
-          doc.text(ln, xBase + 14, y + idxLn * 10.5);
-        });
-        return linhas.length * 10.5 + 3;
-      };
-
-      const altEsq = renderItemLegenda(corEsq, margemX);
-      const altDir = corDir
-        ? renderItemLegenda(corDir, margemX + larguraColuna + gapColunas)
-        : 0;
-      y += Math.max(altEsq, altDir);
-    }
-
-    y += 4;
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.75);
-    doc.line(margemX, y, margemX + larguraTotal, y);
-  }
-
-  // Espaço de pelo menos 3 linhas (~38pt) antes de iniciar os artigos em duas colunas na mesma página
-  y += 38;
+  y += 22;
 
   let topoColunaAtual = y;
   let colunaAtual: 0 | 1 = 0;
@@ -1457,29 +1403,8 @@ async function gerarDocxEsquematizado(dados: DadosExportacaoPreparados): Promise
         }),
       ],
     }),
-    new Paragraph({ text: '' }),
-    new Paragraph({
-      text: 'Legenda das Cores',
-      heading: HeadingLevel.HEADING_2,
-    })
+    new Paragraph({ text: '' })
   );
-
-  for (const cor of cores) {
-    children.push(
-      new Paragraph({
-        children: [
-          new TextRun({
-            text: ` ${cor.nome} `,
-            bold: true,
-            highlight: corParaDocxHighlight(cor.id),
-          }),
-          new TextRun({ text: ` — ${cor.significado}` }),
-        ],
-      })
-    );
-  }
-
-  children.push(new Paragraph({ text: '' }));
 
   if (cadernoMeta && cadernoMeta.notasLivres.length > 0) {
     children.push(
